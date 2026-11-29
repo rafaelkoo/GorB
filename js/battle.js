@@ -295,12 +295,15 @@ export async function battleScreen(user, id) {
     const mine = (gb.members || []).find(m => m.user_id === user.id), party = snap.party || [];
     const pets = party.filter(x => x.pet).length, evo = party.filter(x => x.pet && x.evolved).length;
     const myHp = (party.find(x => !x.pet) || snap.a).hp;
-    grp = { hp: gb.hp, left: Math.max(0, gb.hp - gb.dmg), bonus: 1 + 0.1 * pets + 0.05 * evo, mult: mine?.mult || 1, myHp };
+    const left = Math.max(0, gb.hp - gb.dmg);
+    // finishing zone (migration 063): at 10% or less before your attack, fighting well counts double
+    grp = { hp: gb.hp, left, bonus: 1 + 0.1 * pets + 0.05 * evo, mult: mine?.mult || 1, myHp, finish: left <= 0.1 * gb.hp };
     bars();
   }).catch(() => {});
   const grpLeft = () => {
     const dealt = Math.max(0, max[th] - Math.max(0, hp[th])), started = dealt > 0 || (bt.state.moves || 0) > 0 || movesUsed > 0;
-    const est = started ? Math.round((70 + 60 * Math.min(1, dealt / (2 * grp.myHp))) * grp.bonus * grp.mult) : 0;
+    const perf = grp.finish ? Math.min(2, dealt / grp.myHp) : Math.min(1, dealt / (2 * grp.myHp));
+    const est = started ? Math.round((70 + 60 * perf) * grp.bonus * grp.mult) : 0;
     return Math.max(0, grp.left - est);
   };
   const bars = () => {
