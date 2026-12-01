@@ -124,3 +124,24 @@ export function searchText(id) {
   const ms = FT[id]?.muscles || [];
   return `${e.en} ${e.zh} ${CATS[e.cat] || ''} ${ms.join(' ')} ${ms.map(muscleZh).join(' ')} ${FT_ALIAS[id] || ''} ${ALIAS_EN[id] || ''}`.toLowerCase();
 }
+
+// Guess a body part and how it's logged from the name someone types for their own exercise (first rule that matches wins;
+// the same rules back-filled old ones in migration 064). They can always change it.
+const GUESS_CAT = [
+  ["shoulders", /rear delt|reverse fly|reverse flye|face pull|upright row|後三角|反向飛鳥|面拉/i],
+  ["core", /leg raise|knee raise|toes to bar|ab wheel|ab roller|舉腿|健腹輪/i],
+  ["arms", /tricep dip|triceps dip|bench dip|wrist curl|三頭|二頭|前臂/i],
+  ["legs", /leg curl|leg extension|leg press|hamstring curl|nordic|calf|calves|小腿|腿彎舉|腿伸展|腿推/i],
+  ["legs", /squat|lunge|glute|hip thrust|bridge|step.?up|rdl|romanian|stiff.?leg|hamstring|quad|adductor|abductor|bulgarian|split squat|sled|leg\b|legs|腿|蹲|臀|弓步/i],
+  ["core", /\babs?\b|crunch|plank|sit.?up|oblique|core|russian twist|hollow|dead.?bug|v.?up|woodchop|pallof|腹|核心|平板|捲腹|仰臥起坐/i],
+  ["chest", /bench|chest|pec\b|pecs|fly\b|flye|flys|push.?up|press.?up|\bdips?\b|svend|胸|臥推|夾胸|飛鳥|掌上壓/i],
+  ["shoulders", /shoulder|ohp|overhead press|military|lateral raise|side raise|front raise|delt|arnold|landmine press|肩|推舉|側平舉|前平舉/i],
+  ["back", /\brows?\b|pulldown|pull.?down|pull.?up|chin.?up|\blat\b|lats|deadlift|back|shrug|trap|hyperextension|back extension|good morning|rack pull|pullover|背|划船|引體|下拉|硬拉|聳肩/i],
+  ["arms", /curl|bicep|tricep|skull|pushdown|push.?down|hammer|preacher|kickback|extension|forearm|grip|arm\b|arms|彎舉|手臂|臂/i]
+];
+const GUESS_KIND = [
+  ["minutes", /swim|\brun\b|running|jog|cycl|bike|spin|rowing|\berg\b|walk|hike|hiking|elliptical|stair|skipping|jump rope|yoga|pilates|boxing|kickbox|dance|zumba|class|football|soccer|basketball|badminton|tennis|squash|游水|游泳|跑|緩步|單車|踩|行山|行路|瑜伽|拳|跳繩|波|堂/i],
+  ["timed", /plank|hold|wall sit|dead hang|\bhang\b|l.?sit|carry|farmer|suitcase|isometric|平板|撐|懸掛|靜態|農夫/i]
+];
+export const guessCat = name => (GUESS_CAT.find(([, re]) => re.test(name || '')) || ['other'])[0];
+export const guessKind = name => (GUESS_KIND.find(([, re]) => re.test(name || '')) || ['weight'])[0];

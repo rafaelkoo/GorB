@@ -3,7 +3,7 @@
 // 'minutes' = logged in the cardio card on the Log page.
 // Everyone in your groups can see and use what you add; there's no 3D demo for these.
 import * as api from './supa.js';
-import { CATS, registerCustom, newCustomId } from './exercises.js';
+import { CATS, registerCustom, newCustomId, guessCat, guessKind } from './exercises.js';
 import { t } from './i18n.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -21,7 +21,8 @@ export function addCustomSheet(user, { kind = 'weight', name = '' } = {}) {
     const box = document.createElement('div');
     box.className = 'sheet'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
     box.setAttribute('aria-label', t('Add your own exercise', '加自己嘅動作'));
-    let cat = 'other';
+    let cat = guessCat(name), catSet = false, kindSet = kind === 'minutes';   // guessed from the name until you pick one yourself
+    if (!kindSet) kind = guessKind(name) === 'weight' ? kind : guessKind(name);
     const close = v => { box.remove(); resolve(v); };
     function draw() {
       const nm = box.querySelector('#cname')?.value ?? name;
@@ -36,14 +37,25 @@ export function addCustomSheet(user, { kind = 'weight', name = '' } = {}) {
           <label class="${kind === 'minutes' ? 'on' : ''}"><input type="radio" name="kind" value="minutes" ${kind === 'minutes' ? 'checked' : ''}>
             <b>${t('Minutes', '分鐘')}</b><small>${t('Like swimming or a class. Logged with cardio, only you see it.', '例如游水、上堂。同有氧一齊記，得你自己睇到。')}</small></label>
         </fieldset>
-        ${kind !== 'minutes' ? `<div><p class="muted small">${t('Body part', '部位')}</p><div class="chips">${Object.keys(CATS).map(k => `<button type="button" data-cat="${k}" aria-pressed="${cat === k}" class="${cat === k ? 'on' : ''}">${esc(t(CATS[k], CAT_ZH[k]))}</button>`).join('')}</div></div>` : ''}
+        ${kind !== 'minutes' ? `<div><p class="muted small">${t('Body part', '部位')} <span id="cguess">${!catSet && cat !== 'other' ? t('(guessed from the name, tap to change)', '（由名估，撳就改）') : ''}</span></p><div class="chips">${Object.keys(CATS).map(k => `<button type="button" data-cat="${k}" aria-pressed="${cat === k}" class="${cat === k ? 'on' : ''}">${esc(t(CATS[k], CAT_ZH[k]))}</button>`).join('')}</div></div>` : ''}
         <p class="muted small">${t('Everyone in your groups can use it too. No 3D demo for your own exercises.', 'Group 入面嘅人都用得到。自己加嘅動作冇 3D 示範。')}</p>
         <p class="error" id="cerr" hidden></p>
         <button type="submit" id="csave">${t('Add exercise', '加動作')}</button>
       </form>`;
       box.querySelector('#cclose').onclick = () => close(null);
-      box.querySelectorAll('input[name=kind]').forEach(r => r.onchange = () => { kind = r.value; draw(); });
-      box.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { cat = b.dataset.cat; draw(); });
+      box.querySelectorAll('input[name=kind]').forEach(r => r.onchange = () => { kind = r.value; kindSet = true; draw(); });
+      box.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { cat = b.dataset.cat; catSet = true; draw(); });
+      // as you type: guess the body part (and weight × reps / hold / minutes) unless you've picked them yourself
+      const inp = box.querySelector('#cname');
+      inp.oninput = () => {
+        const v = inp.value;
+        if (!catSet) cat = guessCat(v);
+        if (!kindSet) { const k = guessKind(v); if (k !== kind) { kind = k; draw(); const i2 = box.querySelector('#cname'); i2.focus(); i2.setSelectionRange(v.length, v.length); return; } }
+        if (!catSet) {
+          box.querySelectorAll('[data-cat]').forEach(b => { const on = b.dataset.cat === cat; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+          const g = box.querySelector('#cguess'); if (g) g.textContent = cat !== 'other' ? t('(guessed from the name, tap to change)', '（由名估，撳就改）') : '';
+        }
+      };
       box.querySelector('form').onsubmit = async e => {
         e.preventDefault();
         const n = box.querySelector('#cname').value.trim().replace(/\s+/g, ' ');
