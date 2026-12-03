@@ -32,7 +32,9 @@ export const towerReward = n => ({ xp: 20 + 4 * n + (n % 5 === 0 ? 30 : 0), coin
 export const levelBonus = (mine, theirs) => Math.min(2, 1 + 0.15 * Math.max(0, (theirs || 0) - (mine ?? theirs ?? 0)));
 const withBonus = (r, b) => ({ ...r, xp: Math.round(r.xp * b) });
 export const replayReward = n => { const r = towerReward(n); return { xp: Math.round(r.xp * 0.3), coins: Math.max(1, Math.round(r.coins * 0.3)) }; };
-const towerMonster = f => (f % 5 === 0 ? 12 + ((f / 5 - 1) % 6) : [0, 2, 9, 1, 6, 4, 7, 3, 10, 8, 5, 11][(f - Math.floor(f / 5) - 1) % 12]);
+// which monster is on a floor: same as tower_monster_idx on the server (from 1 Dec 2026: 20 wild species, 7 bosses, migration 061)
+export const towerMonster = f => f % 5 === 0 ? [12, 13, 14, 15, 16, 17, 32][(f / 5 - 1) % 7]
+  : [0, 24, 2, 9, 25, 1, 6, 26, 4, 7, 27, 3, 10, 28, 8, 5, 29, 11, 30, 31][(f - Math.floor(f / 5) - 1) % 20];
 
 // ---------------- what a move needs (for the locked ones) ----------------
 function needText(m, basis, learned, byId) {

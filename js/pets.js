@@ -4,7 +4,7 @@ import * as api from './supa.js';
 import { t } from './i18n.js';
 import { esc, render, toast, showError, slideChips } from './ui.js';
 import { drawBoss, BOSSES, drawPortrait, cleanAvatar } from './pixel.js';
-import { MOVE_TYPES } from './battle.js';
+import { MOVE_TYPES, towerMonster } from './battle.js';
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const STATS = [['hp', 'HP', 'HP'], ['atk', 'Attack', '攻擊'], ['def', 'Defence', '防禦'], ['spd', 'Speed', '速度'], ['tec', 'Technique', '技巧']];
@@ -355,7 +355,7 @@ export async function mountTeamCard(card, uid, mine) {
 }
 
 // ---------------- the dex ----------------
-const TOWER_FLOORS = (() => { const m = {}; for (let f = 1; f <= 30; f++) { const i = f % 5 === 0 ? 12 + ((f / 5 - 1) % 6) : [0, 2, 9, 1, 6, 4, 7, 3, 10, 8, 5, 11][(f - Math.floor(f / 5) - 1) % 12]; (m[i] ||= []).push(f); } return m; })();
+const TOWER_FLOORS = (() => { const m = {}; for (let f = 1; f <= 40; f++) (m[towerMonster(f)] ||= []).push(f); return m; })();   // fallback if the server sends no floors
 export async function dexScreen() {
   const el = render(`<header class="page-head"><div><h2>📖 ${t('Dex', '圖鑑')}</h2></div><a class="link" href="#/me">‹ ${t('Me', '我')}</a></header>
     ${advNav('dex')}<div id="dxBody"><p class="muted">${t('Loading…', '載入緊…')}</p></div>`);
