@@ -22,8 +22,8 @@ export function bossCardHtml(b) {
         <div class="boss-title"><b>${b.defeated ? t(`${name} is down!`, `${name} 打低咗！`) : t(`Boss: ${name}`, `魔王：${name}`)}</b>
           <span class="muted small">${b.defeated ? '🎉' : t(`${daysLeft} day${daysLeft === 1 ? '' : 's'} left`, `仲有 ${daysLeft} 日`)}</span></div>
         <div class="boss-hp" role="progressbar" aria-valuemin="0" aria-valuemax="${b.hp}" aria-valuenow="${left}" aria-label="${t('Boss HP', '魔王血量')}"><i style="width:${pct}%"></i><span>HP ${left} / ${b.hp}</span></div>
-        <div class="boss-act">${b.defeated ? '' : b.open ? `<a class="button small-btn" href="#/battle/${b.open}">${t('Continue', '繼續攻擊')}</a>`
-          : b.can_attack ? `<button type="button" class="small-btn" id="raidGo">${t('Attack', '攻擊')}</button>`
+        <div class="boss-act">${b.open ? `<a class="button small-btn" href="#/battle/${b.open}">${t('Continue', '繼續攻擊')}</a>`
+          : b.can_attack ? `<button type="button" class="small-btn" id="raidGo">${b.defeated ? t('Keep hitting it', '繼續打') : t('Attack', '攻擊')}</button>`
           : `<span class="muted small">${t('Check in to attack (once per gym day)', '打卡之後可以攻擊（每個 gym 日一次）')}</span>`}</div>
       </div>
     </div>
@@ -32,9 +32,10 @@ export function bossCardHtml(b) {
       ${m.mult > 1 ? `<span class="ud" title="${t('Underdog bonus: lower level than the group average', '以弱勝強：等級低過 group 平均')}">⚡ ×${m.mult}</span>` : ''}
       <span class="muted small">${t(`${m.hits ?? 0} attack${m.hits === 1 ? '' : 's'}`, `攻擊 ${m.hits ?? 0} 次`)}</span><b>${m.dmg}</b></li>`).join('')}</ol>
     ${b.caught_by ? `<p class="small boss-caught">👑 ${t(`${esc(b.caught_by.name)} caught one this week! The boss fights on: keep hitting it.`, `${esc(b.caught_by.name)} 今個星期捉咗一隻！魔王照打：繼續攻擊佢。`)}</p>` : ''}
+    ${b.defeated ? `<p class="muted small raid-wait">${t('Beaten, but it stays until Sunday: anyone who hasn’t had a go can still attack on their gym days for coins, XP, pet XP and a chance to catch it.', '打低咗，但佢會留到星期日：未打過嘅人喺 gym 日照樣可以攻擊，有金幣、經驗、寵物經驗，仲有機會捉到佢。')}</p>` : ''}
     ${b.defeated && b.loot_elsewhere ? `<p class="muted small raid-wait">${t('You already got this week’s boss loot in another group (one per week).', '你今個星期已經喺另一個 group 攞咗戰利品（每星期一份）。')}</p>` : ''}
     <ul class="boss-how">
-      <li>${t('A new boss every Monday, one of six that only turn up here: the things that stop a whole group going. Its HP is 100 for every day of everyone’s weekly target.', '每個星期一有新魔王，係六隻只會喺度出現嘅怪之一：令成個 group 唔去 gym 嘅嘢。血量 = 大家每星期目標日數加埋 × 100。')}</li>
+      <li>${t('A new boss every Monday, one of seven that only turn up here: the things that stop a whole group going. Its HP is 100 for every day of everyone’s weekly target.', '每個星期一有新魔王，係七隻只會喺度出現嘅怪之一：令成個 group 唔去 gym 嘅嘢。血量 = 大家每星期目標日數加埋 × 100。')}</li>
       <li>${t('Each gym day you get one attack: up to 8 moves against the boss. Showing up is worth 70, fighting well up to 60 more (×1.1 per pet, ×1.15 per evolved pet). Once the boss is down to 10%, fighting well counts double (up to 120): the finishing blow. Each attack also earns 5 💧 + 1 per 20 damage.', '每個 gym 日有一次攻擊機會，同魔王打最多 8 招。出席已經值 70，打得好再加最多 60（每隻寵物 ×1.1，進化寵物 ×1.15）。魔王剩 10% 或以下時，打得好嘅分數加倍（最多 120）：斬殺一擊。每次攻擊仲有 5 💧，每 20 點傷害再加 1。')}</li>
       <li>${t('Bring your pet team: each pet adds 10% (up to +50% with 5).', '可以帶寵物隊伍：每隻寵物加 10%（5 隻最多 +50%）。')}</li>
       <li>${t('A legend: throw one ball per attack to try to catch it. The odds are tiny (0.2% × the ball at full HP, up to 1.5% × as your group wears it down). Catching it ends your attack (your damage still counts); the boss fights on for everyone else.', '傳說級：每次攻擊可以掟一個球試吓捉佢。機會極低（滿血時 0.2% × 球，group 打得越殘最多 1.5% ×）。捉到會完咗你今次攻擊（傷害照計），魔王照樣留低俾其他人繼續打。')}</li>
