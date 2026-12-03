@@ -209,7 +209,7 @@ export async function petsScreen(user) {
         <li>${t('Each one has its own IVs: −20% to +20% on every stat. Catch the same species again to find a better one (S is the best).', '每隻都有自己嘅 IV：每項能力 −20% 至 +20%。再捉同一品種可以搵更好嘅（S 最好）。')}</li>
         <li>${t('Throw a ball any time on your turn. The lower its HP, the better the chance; bosses are harder to catch.', '你嘅回合隨時都可以掟球。佢血越少越易捉；Boss 比較難捉。')}</li>
         <li>${t('Pets level up (to 20, +2% stats a level) from fights they’re in: +20 XP for a win, +5 for a loss. Food from the shop speeds it up.', '寵物喺有份打嘅戰鬥升級（最高 20 級，每級能力 +2%）：贏 +20 經驗，輸 +5。商店嘅食物可以加快。')}</li>
-        <li>${t('Evolution is your choice. At level 10, after 20 of your gym days in your team, a pet can evolve: +25% to every stat, a new look and its own move. Or keep its form: at level 20 it learns its type’s strongest move. Until you decide, it asks again each level.', '進唔進化由你揀。寵物 10 級、喺隊入面陪你去咗 20 日 gym 之後就可以進化：全部能力 +25%、新樣、專屬招式。或者保持原形：到 20 級會學識該屬性最強嘅招式。未決定之前，佢每升一級都會問你。')}</li>
+        <li>${t('Evolution is your choice. At level 10, after 5 of your gym days in your team, a pet can evolve: +25% to every stat, a new look and its own move. Or keep its form: at level 20 it learns its type’s strongest move. Until you decide, it asks again each level.', '進唔進化由你揀。寵物 10 級、喺隊入面陪你去咗 5 日 gym 之後就可以進化：全部能力 +25%、新樣、專屬招式。或者保持原形：到 20 級會學識該屬性最強嘅招式。未決定之前，佢每升一級都會問你。')}</li>
         <li>${t('Releasing a pet gives coins back: more for a higher level and better IVs (5–58).', '放生寵物有金幣：等級越高、IV 越好就越多（5–58）。')}</li>
         <li>${t('Your first catch of each boss species is 1.5× easier.', '每種 Boss 第一次捉，捉中率 ×1.5。')}</li>
         <li>${t('A move scroll teaches a pet one extra move (its type or Normal). Teaching another replaces it.', '招式卷軸可以教寵物多一招（同屬性或者普通）。再教就會換走。')}</li>
@@ -244,7 +244,7 @@ export async function petsScreen(user) {
       : p.evolved ? `<p class="pt-evo done">✨ ${t(`Evolved: +25% to every stat, and its own move: ${mvLine(p.sig_move)}`, `已進化：全部能力 +25%，專屬招式「${mvLine(p.sig_move)}」`)}</p>` : `<div class="pt-evo">
         <b>✨ ${t(`Path 1 · Evolve into ${speciesName(p.species, true)}`, `路線一 · 進化做${speciesName(p.species, true)}`)}</b>
         <span class="small">${t(`+25% to every stat and its own move: ${mvLine(p.sig_move)}`, `全部能力 +25%，專屬招式「${mvLine(p.sig_move)}」`)}</span>
-        <span class="small">${lv >= 10 ? '✓' : '○'} ${t(`Level 10 (now ${lv})`, `10 級（而家 ${lv}）`)}　${(p.gym_days || 0) >= 20 ? '✓' : '○'} ${t(`20 gym days in your team (${p.gym_days || 0})`, `喺隊入面陪你去 20 日 gym（${p.gym_days || 0}）`)}</span>
+        <span class="small">${lv >= 10 ? '✓' : '○'} ${t(`Level 10 (now ${lv})`, `10 級（而家 ${lv}）`)}　${(p.gym_days || 0) >= 5 ? '✓' : '○'} ${t(`5 gym days in your team (${p.gym_days || 0})`, `喺隊入面陪你去 5 日 gym（${p.gym_days || 0}）`)}</span>
         <b>🌟 ${t('Path 2 · Keep its form', '路線二 · 保持原形')}</b>
         <span class="small">${lv >= 20 ? `✓ ${t(`Learned the strongest move: ${mvLine(p.ultimate)}`, `已學識最強招式「${mvLine(p.ultimate)}」`)}` : t(`At level 20 (now ${lv}) it learns the strongest move: ${mvLine(p.ultimate)}`, `到 20 級（而家 ${lv}）會學識最強招式「${mvLine(p.ultimate)}」`)}</span>
         ${p.evo_ready ? `<button type="button" data-act="evolve">✨ ${t('Evolve!', '進化！')}${lv >= 20 ? ` ${t(`(it forgets ${mvName(p.ultimate)})`, `（會唔記得「${mvName(p.ultimate)}」）`)}` : ''}</button>` : ''}
