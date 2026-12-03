@@ -28,6 +28,9 @@ const lvOf = s => (s?.pet ? (s.pet_level ?? 1) : s?.level);
 const fighterName = s => (s.pet ? (s.name || speciesNm(s.species, s.evolved)) : s.monster != null ? monsterName(s) : s.name || '?');
 export const towerReward = n => ({ xp: 20 + 4 * n + (n % 5 === 0 ? 30 : 0), coins: 5 + n + (n % 5 === 0 ? 15 : 0) });
 // replaying a floor you've cleared: 30% of its first-clear reward, every win
+// more XP for beating a monster above your level: +15% a level, up to double (migration 065)
+export const levelBonus = (mine, theirs) => Math.min(2, 1 + 0.15 * Math.max(0, (theirs || 0) - (mine ?? theirs ?? 0)));
+const withBonus = (r, b) => ({ ...r, xp: Math.round(r.xp * b) });
 export const replayReward = n => { const r = towerReward(n); return { xp: Math.round(r.xp * 0.3), coins: Math.max(1, Math.round(r.coins * 0.3)) }; };
 const towerMonster = f => (f % 5 === 0 ? 12 + ((f / 5 - 1) % 6) : [0, 2, 9, 1, 6, 4, 7, 3, 10, 8, 5, 11][(f - Math.floor(f / 5) - 1) % 12]);
 
@@ -180,7 +183,7 @@ export async function towerScreen() {
       <ol class="tw-floors">${floors.map(f => f > n ? `<li class="tw-f up"><span>${t(`Floor ${f}`, `第 ${f} 層`)}</span><span class="muted">？</span></li>`
         : f === n ? `<li class="tw-f next ${tw.elite ? 'elite' : ''}"><canvas id="twMon" width="96" height="80" role="img" aria-label="${esc(t(mb.en, mb.zh))}"></canvas>
             <div><b>${t(`Floor ${f}`, `第 ${f} 層`)}${tw.boss ? ' · 👑 Boss' : tw.elite ? ` · ${t('Elite', '精英')}` : ''}</b><span>${esc(t(mb.en, mb.zh))}</span>
-            <span class="muted small">${t(`First clear: +${rw.xp} XP +${rw.coins} 💧`, `第一次過：+${rw.xp} 經驗 +${rw.coins} 💧`)}</span></div></li>`
+            <span class="muted small">${t(`First clear: +${rw.xp} XP +${rw.coins} 💧 (more XP if it’s above your level)`, `第一次過：+${rw.xp} 經驗 +${rw.coins} 💧（怪物等級比你高，經驗更多）`)}</span></div></li>`
         : `<li class="tw-f done"><span>${t(`Floor ${f}`, `第 ${f} 層`)}</span><span>✓</span></li>`).join('')}</ol>
       <button type="button" id="twGo" ${!tw.open && tw.tickets < 1 ? 'disabled' : ''}>${tw.open ? t('Back to your fight', '返去繼續打') : t(`Fight floor ${n} · 1 🎟️`, `挑戰第 ${n} 層 · 1 🎟️`)}</button>
       ${!tw.open && tw.tickets < 1 ? `<p class="muted small">${t('No tickets left. You get 3 free tomorrow, or 3 more when you check in at the gym.', '冇券喇。聽日有 3 張免費，或者去 gym 打卡即刻多 3 張。')}</p>` : ''}
@@ -497,7 +500,8 @@ export async function battleScreen(user, id) {
     const caught = bt.state.caught ? (bt.log || []).find(e => e.t === 'catch' && e.ok) : null;
     if (caught) {
       head = t(`Caught ${fighterName(snap.b)}! 🎉`, `捉到 ${fighterName(snap.b)}！🎉`);
-      body = t(`IV grade ${ivGrade(caught.iv)}. It’s in your box.`, `IV 評級 ${ivGrade(caught.iv)}。已經放咗入寵物箱。`)
+      const lv = caught.level || snap.b.level;   // it keeps the level it was fought at (migration 065)
+      body = t(`Level ${lv}, IV grade ${ivGrade(caught.iv)}. It’s in your box.`, `等級 ${lv}，IV 評級 ${ivGrade(caught.iv)}。已經放咗入寵物箱。`)
         + (bt.kind === 'tower' ? ' ' + t(`Floor ${bt.floor} counts as cleared.`, `第 ${bt.floor} 層當過咗。`) : '')
         + (bt.kind === 'raid' ? ' ' + t(`A legend! Your attack still counts for ${bt.state.counts ?? 0} damage, and the boss fights on for your group.`, `傳說級！你今次攻擊照計 ${bt.state.counts ?? 0} 點傷害，魔王照樣留低俾 group 繼續打。`) : '');
       if (bt.kind === 'raid') head = '👑 ' + head;
@@ -512,15 +516,16 @@ export async function battleScreen(user, id) {
       body = t('Just a test: no rewards, nothing used.', '純粹試打：冇獎勵，乜都冇用到。');
       btns += snap.a.pet ? `<button type="button" id="btRetest">${t('Again', '再試')}</button>` : '';
     } else if (bt.kind === 'tower' && bt.state.replay) {
-      const r = replayReward(bt.floor);
+      const lb = levelBonus((snap.party || []).find(x => !x.pet)?.level ?? snap.a.level, snap.b.level);
+      const r = { xp: Math.round(Math.round(towerReward(bt.floor).xp * lb) * 0.3), coins: replayReward(bt.floor).coins };   // as tower_finish works it out
       head = won ? t(`Floor ${bt.floor} again: won! 🎉`, `重打第 ${bt.floor} 層：贏咗！🎉`) : t(`Floor ${bt.floor}: not this time`, `第 ${bt.floor} 層：今次輸咗`);
-      body = won ? t(`+${r.xp} XP +${r.coins} 💧`, `+${r.xp} 經驗 +${r.coins} 💧`) : t('Train, get stronger, come back.', '去 gym 練勁啲再嚟。');
+      body = won ? t(`+${r.xp} XP +${r.coins} 💧`, `+${r.xp} 經驗 +${r.coins} 💧`) + (lb > 1 ? ' ' + t(`(×${lb.toFixed(2)} XP: it was above your level)`, `（經驗 ×${lb.toFixed(2)}：怪物等級比你高）`) : '') : t('Train, get stronger, come back.', '去 gym 練勁啲再嚟。');
       btns += `<button type="button" id="btReplay" data-f="${bt.floor}">${t('Again · 1 🎟️', '再打 · 1 🎟️')}</button>`;
     } else if (bt.kind === 'tower') {
-      const r = towerReward(bt.floor);
+      const lb = levelBonus((snap.party || []).find(x => !x.pet)?.level ?? snap.a.level, snap.b.level), r = withBonus(towerReward(bt.floor), lb);
       head = won ? t(`Floor ${bt.floor} cleared! 🎉`, `第 ${bt.floor} 層過咗！🎉`) : t(`Floor ${bt.floor}: not this time`, `第 ${bt.floor} 層：今次輸咗`);
       if (won && snap.b.boss_floor) btns += `<a class="button ghost" href="#/lair">👑 ${t('Now in the Boss Lair', '已經喺 Boss 巢穴開放')}</a>`;
-      body = won ? t(`+${r.xp} XP +${r.coins} 💧`, `+${r.xp} 經驗 +${r.coins} 💧`) : t('Train, get stronger, come back.', '去 gym 練勁啲再嚟。');
+      body = won ? t(`+${r.xp} XP +${r.coins} 💧`, `+${r.xp} 經驗 +${r.coins} 💧`) + (lb > 1 ? ' ' + t(`(×${lb.toFixed(2)} XP: it was above your level)`, `（經驗 ×${lb.toFixed(2)}：怪物等級比你高）`) : '') : t('Train, get stronger, come back.', '去 gym 練勁啲再嚟。');
       btns += `<button type="button" id="btNext">${won ? t('Next floor · 1 🎟️', '下一層 · 1 🎟️') : t('Try again · 1 🎟️', '再試 · 1 🎟️')}</button>`;
     } else if (bt.kind === 'raid') {
       const used8 = (bt.state.moves || 0) >= 8, out = (bt.state.party || []).every(x => x.hp <= 0) || bt.state.hp?.a <= 0 && !(bt.state.party || []).some(x => x.hp > 0);
@@ -532,7 +537,7 @@ export async function battleScreen(user, id) {
       head = won ? t('You won! 🏆', '你贏咗！🏆') : t('You lost', '你輸咗');
       body = t('Friendly match: just for fun.', '友誼賽：純粹玩。');
     }
-    if (bt.state.pet_xp) body += ' ' + t(`Your pets +${bt.state.pet_xp} XP.`, `你啲寵物 +${bt.state.pet_xp} 經驗。`);
+    if (bt.state.pet_xp) body += ' ' + t(`Your pets +${bt.state.pet_xp} XP (more for pets below the monster’s level ${snap.b.level}).`, `你啲寵物 +${bt.state.pet_xp} 經驗（等級低過怪物 Lv ${snap.b.level} 嘅寵物攞多啲）。`);
     const ready = bt.state.evo_ready || [];
     if (ready.length) { body += ' ' + ready.map(x => t(`✨ ${x.name || speciesNm(x.species)} reached level ${x.level} and can evolve!`, `✨ ${x.name || speciesNm(x.species)} 升到 ${x.level} 級，可以進化！`)).join(' '); btns += `<a class="button" href="#/pets">✨ ${t('Decide in Pets', '去寵物頁決定')}</a>`; }
     el.querySelector('#btMoves').innerHTML = '';
