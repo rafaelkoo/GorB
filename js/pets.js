@@ -355,7 +355,9 @@ export async function mountTeamCard(card, uid, mine) {
 }
 
 // ---------------- the dex ----------------
-const TOWER_FLOORS = (() => { const m = {}; for (let f = 1; f <= 40; f++) (m[towerMonster(f)] ||= []).push(f); return m; })();   // fallback if the server sends no floors
+// fallback if the server sends no floors; worked out on first use (pets.js and battle.js import each other)
+let towerFloorsMap = null;
+const towerFloors = i => { if (!towerFloorsMap) { towerFloorsMap = {}; for (let f = 1; f <= 40; f++) (towerFloorsMap[towerMonster(f)] ||= []).push(f); } return towerFloorsMap[i]; };
 export async function dexScreen() {
   const el = render(`<header class="page-head"><div><h2>📖 ${t('Dex', '圖鑑')}</h2></div><a class="link" href="#/me">‹ ${t('Me', '我')}</a></header>
     ${advNav('dex')}<div id="dxBody"><p class="muted">${t('Loading…', '載入緊…')}</p></div>`);
@@ -367,7 +369,7 @@ export async function dexScreen() {
   const draw = () => {
     const sp = dx.species || [];
     const tile = s => {
-      const where = (s.floors || TOWER_FLOORS[s.idx] || []).slice(0, 3).join(', ');
+      const where = (s.floors || towerFloors(s.idx) || []).slice(0, 3).join(', ');
       if (!s.caught) return `<div class="dx-tile unknown">${sprite(s.idx, 64, t('Not caught yet', '未捉到'), false, true)}<b>？？？</b>
         <span class="muted small">${s.boss ? t(`Boss · floor ${where}`, `Boss · 第 ${where} 層`) : t(`Tower floor ${where}…`, `塔第 ${where} 層…`)}</span></div>`;
       const grade = s.best_iv != null ? ivGrade({ hp: s.best_iv, atk: s.best_iv, def: s.best_iv, spd: s.best_iv, tec: s.best_iv }) : null;
