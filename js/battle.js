@@ -1,5 +1,6 @@
 // Battles: your moves (Me page), the Gym Tower, the battle screen, and friendly matches.
 // The server (migrations 030–032) works out every hit; this only shows it.
+import { mountXmas } from './xmas.js';
 import * as api from './supa.js';
 import { t } from './i18n.js';
 import { esc, render, toast, showError } from './ui.js';
@@ -172,8 +173,9 @@ export async function mountMoves(el, user, compact = false) {
 // ---------------- Gym Tower ----------------
 export async function towerScreen() {
   const el = render(`<header class="page-head"><div><h2>🗼 ${t('Gym Tower', 'Gym 塔')}</h2></div><a class="link" href="#/me">‹ ${t('Me', '我')}</a></header>
-    ${advNav('tower')}<div id="twBody"><p class="muted">${t('Loading…', '載入緊…')}</p></div>`);
+    ${advNav('tower')}<div id="xmasSlot"></div><div id="twBody"><p class="muted">${t('Loading…', '載入緊…')}</p></div>`);
   wireAdvNav(el);
+  mountXmas(el.querySelector('#xmasSlot'), true);
   let tw;
   try { tw = await api.myTower(); } catch (err) { showError(err); return; }
   const n = tw.next, rw = towerReward(n), mi = tw.monster, mb = BOSSES[mi % BOSSES.length];

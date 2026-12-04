@@ -1156,3 +1156,17 @@ canvas.dex-shadow { filter: brightness(0) opacity(.45); }
 /* sign-in hero banner */
 .welcome-hero { margin: 0 0 4px; border-radius: var(--r-card); overflow: hidden; border: 1px solid var(--line); background: var(--floor); aspect-ratio: 1376 / 768; }
 .welcome-hero img { width: 100%; height: 100%; display: block; object-fit: cover; }
+
+/* Christmas event card (js/xmas.js) */
+.xmas-card { border-color: #2f6b45; background: linear-gradient(180deg, rgba(47,107,69,.22), transparent 70%), var(--floor); display: grid; gap: 8px; }
+.xmas-card.short { gap: 4px; }
+.xmas-card h3 { margin: 0; }
+.xm-boosts { margin: 0; color: var(--dust); }
+.xm-gift { margin: 0; }
+.xm-gift-btn { justify-self: start; background: #c62f2a; border-color: #c62f2a; color: #fff; }
+.xm-quests { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.xm-q { display: grid; gap: 4px; }
+.xm-q.claimed { opacity: .6; }
+.xm-q-top, .xm-q-bot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.xm-bar { height: 6px; border-radius: 999px; background: var(--mat-2, #2a3037); overflow: hidden; }
+.xm-bar i { display: block; height: 100%; background: #3fae62; }

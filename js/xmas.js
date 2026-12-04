@@ -1,0 +1,72 @@
+// Christmas event card (migration 067): countdown, today's present, the boosts and the event quests.
+// On the group page in full and on the tower page short. Hidden once the event is over and nothing is left to claim.
+import * as api from './supa.js';
+import { t } from './i18n.js';
+import { toast, showError } from './ui.js';
+
+const ITEMS = {
+  ball: ['Protein Ball', '蛋白球'], great_ball: ['Mass Gainer Ball', '增肌球'], ultra_ball: ['Creatine Ball', '肌酸球'],
+  protein_bar: ['Protein Bar', '蛋白棒'], steak: ['Steak', '牛扒'], streak_shield: ['Streak Shield', '連續保護盾'],
+};
+const QUESTS = {
+  catch3: ['Catch 3 December monsters', '捉 3 隻十二月新怪物'],
+  days12: ['12 gym days', '去 12 日 gym'],
+  tower10: ['Win 10 tower fights', '喺塔打贏 10 場'],
+  raid5: ['Hit the group boss 5 times', '攻擊 group 魔王 5 次'],
+};
+const itemsText = items => Object.entries(items || {}).map(([k, n]) => `${n} × ${t(...(ITEMS[k] || [k, k]))}`).join(', ');
+const prize = r => [r.coins ? `+${r.coins} 💧` : '', r.xp ? `+${r.xp} ${t('XP', '經驗')}` : '', itemsText(r.items)].filter(Boolean).join(' · ');
+
+function daysLeft(ends) {
+  const ms = new Date(ends) - Date.now();
+  return Math.max(0, Math.ceil(ms / 86400000));
+}
+
+function cardHtml(x, short) {
+  const left = daysLeft(x.ends);
+  const head = x.live
+    ? t(`🎄 Christmas event · ends 1 Jan · ${left} day${left === 1 ? '' : 's'} left`, `🎄 聖誕活動 · 1 月 1 日完 · 仲有 ${left} 日`)
+    : t('🎄 Christmas event is over: claim what you finished this week', '🎄 聖誕活動完咗：今個星期內領返完成咗嘅獎勵');
+  const boosts = `<p class="small xm-boosts">${t('December monsters turn up on 30% of wild tower floors, are 1.5× easier to catch, and tower coins are +50%.', '十二月新怪物會喺 30% 普通塔層出現、捉嘅機會 ×1.5，塔金幣 +50%。')}</p>`;
+  if (short) return `<section class="card xmas-card short"><b>${head}</b>${x.live ? boosts : ''}</section>`;
+  const g = x.gift;
+  const gift = !x.live ? ''
+    : g ? `<p class="xm-gift done">🎁 ${t('Today’s present', '今日禮物')}: <b>${prize(g)}</b></p>`
+    : x.checked_in ? `<button type="button" id="xmGift" class="xm-gift-btn">🎁 ${t('Open today’s present', '拆今日禮物')}</button>`
+    : `<p class="muted small xm-gift">🎁 ${t('Check in today to open a present (a big one on Christmas Day).', '今日打卡就可以拆禮物（聖誕節嗰日有大禮）。')}</p>`;
+  const qs = x.quests.map(q => {
+    const done = q.have >= q.need, pct = Math.min(100, Math.round(100 * q.have / q.need));
+    return `<li class="xm-q ${q.claimed ? 'claimed' : ''}">
+      <div class="xm-q-top"><b>${t(...QUESTS[q.id])}</b><span class="muted small">${Math.min(q.have, q.need)} / ${q.need}</span></div>
+      <div class="xm-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${q.need}" aria-valuenow="${Math.min(q.have, q.need)}"><i style="width:${pct}%"></i></div>
+      <div class="xm-q-bot"><span class="small">${prize(q)}</span>
+        ${q.claimed ? `<span class="small">✓ ${t('Claimed', '已領')}</span>` : done ? `<button type="button" class="small-btn" data-xq="${q.id}">${t('Claim', '領獎')}</button>` : ''}</div></li>`;
+  }).join('');
+  return `<section class="card xmas-card" id="xmasCard">
+    <div class="card-head"><h3>${head}</h3></div>
+    ${gift}${x.live ? boosts : ''}
+    <ul class="xm-quests">${qs}</ul>
+  </section>`;
+}
+
+// put the card into `slot` (an empty element); short = the tower page's one-liner
+export async function mountXmas(slot, short = false) {
+  if (!slot) return;
+  let x;
+  try { x = await api.xmasStatus(); } catch { return; }   // older database or offline: no card
+  const left = x.quests.some(q => q.have >= q.need && !q.claimed);
+  if (!x.live && (short || !left)) { slot.innerHTML = ''; return; }
+  slot.innerHTML = cardHtml(x, short);
+  if (short) return;
+  slot.querySelector('#xmGift')?.addEventListener('click', async e => {
+    e.currentTarget.disabled = true;
+    try { const g = await api.xmasGift(); toast(`🎁 ${prize(g)}`); } catch (err) { showError(err); }
+    mountXmas(slot);
+  });
+  slot.querySelectorAll('[data-xq]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { const r = await api.xmasClaim(b.dataset.xq); toast(`🎄 ${prize(r)}`); } catch (err) { showError(err); }
+    mountXmas(slot);
+  });
+}
+

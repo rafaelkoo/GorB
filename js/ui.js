@@ -7,6 +7,7 @@ import { pickEmoji } from './emoji.js';
 import { gymCardHtml, todayStripHtml, wireTodayStrip, mountGym } from './gym.js';
 import { openTodayChest } from './rewards.js';
 import { bossCardHtml, mountBoss } from './boss.js';
+import { mountXmas } from './xmas.js';
 import { matchesCardHtml, mountMatches } from './battle.js';
 import { FEED_PAGE } from './config.js';
 import { pushSupported, pushState, enablePush } from './push.js';
@@ -261,6 +262,7 @@ export async function group(user, groupId, limit = FEED_PAGE) {
     </section>
     ${pushSupported() && asked ? '<section class="card notif ask" id="notif" hidden></section>' : ''}
     ${gymCardHtml()}
+    <div id="xmasSlot"></div>
     ${bossCardHtml(boss)}
     ${matchesCardHtml()}
     <section class="card"><div class="card-head"><h3>${esc(monthName())} · ${t('days at the gym', '去 gym 日數')}</h3>
@@ -277,6 +279,7 @@ export async function group(user, groupId, limit = FEED_PAGE) {
   wireTodayStrip(el, groupId, gymRows, user);
   slideChips(el.querySelector('.grp-switch'), 'gob_chip_g');
   mountBoss(el, boss, groupId);
+  mountXmas(el.querySelector('#xmasSlot'));
   mountMatches(el, user, groupId, board);
   // right after a check-in, offer notifications once
   if (pushSupported() && asked) {
