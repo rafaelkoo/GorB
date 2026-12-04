@@ -1,4 +1,4 @@
-// December monsters (species 24–33), 48×40 like the others in pixel.js. Front, back (for your own pets in a fight)
+// December monsters (species 24–33) and Christmas monsters (34–38, cases 10–14, from Rafael's demo-christmas.js), 48×40 like the others in pixel.js. Front, back (for your own pets in a fight)
 // and evolved forms. Drawn from Rafael's art demo (js/demo-monsters.js), with backs added.
 // r(x, y, w, h, colour) draws; eyes() draws nothing from behind; i = species − 24.
 const OUT = '#231a17', WH = '#eef0ea', GOLD = '#f2c230', RED = '#e0342f', IRON = '#9aa3ad', IRON_D = '#3c414a', IRON_M = '#5d6470', PHONE = '#2b2b30';
@@ -171,6 +171,96 @@ export function drawDec(r, i, base, b, frame, ko, back, evolved, eyes) {
         }
         const zy = y + 1 - frame;   // a Z: top, diagonal, bottom
         r(38, zy, 5, 1, WH); r(41, zy + 1, 1, 1, WH); r(40, zy + 2, 1, 1, WH); r(39, zy + 3, 1, 1, WH); r(38, zy + 4, 5, 1, WH);
+      }
+      return true;
+    }
+    case 10: {   // Santa-Couch Krampus → Iron-Sleigh Krampus (Christmas week group boss)
+      const y = 3 + base + b;
+      r(12, y - 1, 4, 6, IRON_D); r(32, y - 1, 4, 6, IRON_D);   // horns
+      if (evolved) {
+        r(18, y + 1, 12, 3, GOLD); r(18, y - 1, 2, 2, GOLD); r(23, y - 2, 2, 3, GOLD); r(28, y - 1, 2, 2, GOLD);
+        r(15, y + 6, 18, 10, '#5f3a22'); if (!back) { eyes(17, 28, y + 8, GOLD); r(16, y + 13, 16, 5, WH); }
+      } else {
+        r(16, y + 1, 16, 4, RED); r(15, y + 4, 18, 3, WH); r(29, y, 4, 4, WH);
+        r(15, y + 6, 18, 10, '#5f3a22'); if (!back) { eyes(17, 28, y + 8, RED); r(16, y + 13, 16, 5, WH); }
+      }
+      r(10, y + 17, 28, 14, RED);
+      if (back) { r(12, y + 18, 24, 3, '#961e1b'); r(10, y + 24, 28, 3, OUT); r(14, y + 6, 20, 2, '#4a2c19'); }   // the back of the coat, belt, fur
+      else { r(22, y + 17, 4, 14, WH); r(10, y + 24, 28, 3, OUT); r(21, y + 23, 6, 5, GOLD); }
+      if (evolved) {   // a Christmas barbell overhead
+        r(4, y + 12 - frame, 40, 2, IRON);
+        r(2, y + 9 - frame, 3, 8, RED); r(5, y + 10 - frame, 2, 6, '#35a565'); r(43, y + 9 - frame, 3, 8, RED); r(41, y + 10 - frame, 2, 6, '#35a565');
+      } else if (back) { r(5, y + 16 - frame, 8, 12, '#8a6948'); r(6, y + 15 - frame, 6, 2, GOLD); }   // the sack over its shoulder
+      else { r(4, y + 18 - frame, 7, 12, '#8a6948'); r(5, y + 16 - frame, 5, 2, GOLD); r(37, y + 19 + frame, 7, 5, '#c98a5a'); r(42, y + 21 + frame, 3, 2, WH); }
+      r(14, y + 31, 6, 4, OUT); r(28, y + 31, 6, 4, OUT);
+      return true;
+    }
+    case 11: {   // Gingerbread Loafer → Gingerbread Lifter
+      const y = 5 + base + b, g = '#b5794b', gD = '#8c5634';
+      r(17, y + 2, 14, 11, g); r(15, y + 13, 18, 13, g); r(15, y + 24, 18, 2, WH); r(15, y + 26, 6, 7, gD); r(27, y + 26, 6, 7, gD);
+      if (back) { r(17, y + 4, 14, 1, WH); r(18, y + 15, 12, 1, gD); r(18, y + 19, 12, 1, gD); }   // icing line on the head, a bitten-off back
+      if (evolved) {
+        r(17, y + 3, 14, 2, RED); if (back) r(29, y + 5, 2, 3, RED);
+        if (!back) { eyes(19, 26, y + 6); r(19, y + 16, 10, 5, RED); }
+        r(6, y + 10 - frame, 5, 7, g); r(37, y + 10 - frame, 5, 7, g);
+        r(4, y + 8 - frame, 40, 2, WH); for (let sx = 6; sx < 42; sx += 4) r(sx, y + 8 - frame, 2, 2, RED);
+        r(3, y + 5 - frame, 3, 8, RED); r(42, y + 5 - frame, 3, 8, RED);
+      } else {
+        if (!back) { eyes(19, 26, y + 6); r(22, y + 15, 4, 2, RED); r(22, y + 19, 4, 2, '#35a565'); }
+        r(9, y + 14, 6, 6, g); r(33, y + 14, 6, 6, g);
+        if (!back) { r(35, y + 16 - frame, 6, 6, RED); r(36, y + 14 - frame, 4, 2, WH); }
+      }
+      return true;
+    }
+    case 12: {   // Gift-Wrap Mimic → Gym-Bag Knight
+      const y = 7 + base + b;
+      if (evolved) {
+        r(16, y + 2, 16, 10, IRON);
+        if (!back) { r(18, y + 5, 12, 4, OUT); if (!ko) { r(20, y + 6, 2, 2, '#35a565'); r(26, y + 6, 2, 2, '#35a565'); } } else r(18, y + 4, 12, 1, IRON_M);
+        r(13, y + 12, 22, 16, RED); r(22, y + 12, 4, 16, GOLD);
+        r(7, y + 14, 6, 12, WH); r(35, y + 16 - frame, 7, 8, IRON_D); r(37, y + 13 - frame, 3, 3, GOLD);
+        r(16, y + 28, 6, 5, IRON_D); r(26, y + 28, 6, 5, IRON_D);
+      } else if (back) {   // the box from behind: wrapping, ribbon and the bow, no mouth
+        r(10, y + 4 - frame, 28, 26, RED); r(10, y + 4 - frame, 28, 3, '#c2185b'); r(22, y + 4 - frame, 4, 26, GOLD); r(10, y + 15, 28, 3, GOLD);
+        r(17, y - 1 - frame, 6, 5, GOLD); r(25, y - 1 - frame, 6, 5, GOLD);
+      } else {
+        r(10, y + 15, 28, 15, RED); r(22, y + 15, 4, 15, GOLD); r(8, y + 4 - frame, 32, 8, '#c2185b'); r(22, y + 4 - frame, 4, 8, GOLD);
+        r(17, y - 1 - frame, 6, 5, GOLD); r(25, y - 1 - frame, 6, 5, GOLD);
+        for (let tx = 12; tx <= 34; tx += 5) r(tx, y + 12 - frame, 2, 2, WH);
+        r(20, y + 14, 8, 3, '#e86a6a'); eyes(14, 30, y + 7 - frame, GOLD);
+      }
+      return true;
+    }
+    case 13: {   // Tinsel Elf → Pull-Up Elf
+      const y = 6 + base + b, skin = '#f7d9bf';
+      r(11, y + 7, 5, 3, skin); r(32, y + 7, 5, 3, skin);
+      r(16, y + 4, 16, 10, back ? '#8a5a3a' : skin);   // hair from behind
+      r(15, y, 18, 5, '#35a565'); r(14, y + 3, 20, 2, WH); if (back) r(30, y - 2, 4, 3, '#35a565');
+      if (!back) eyes(18, 27, y + 8);
+      r(15, y + 14, 18, 14, '#35a565');
+      if (evolved) {
+        r(4, y - 3, 40, 2, IRON); r(13, y - 2, 3, 14 - frame * 2, skin); r(32, y - 2, 3, 14 - frame * 2, skin);
+        r(16, y + 28, 5, 5, RED); r(27, y + 28, 5, 5, RED);
+      } else {
+        r(13, y + 16, 22, 2, GOLD); r(13, y + 22, 22, 2, GOLD);
+        r(14, y + 15, 2, 2, frame ? RED : '#4d8df0'); r(23, y + 15, 2, 2, frame ? '#35a565' : GOLD); r(32, y + 15, 2, 2, frame ? '#4d8df0' : RED);
+        r(16, y + 28, 5, 5, PHONE); r(27, y + 28, 5, 5, PHONE);
+      }
+      return true;
+    }
+    case 14: {   // Mulled-Wine Snowman → Ice-Bath Yeti
+      const y = 5 + base + b;
+      if (evolved) {
+        r(7, y + 22, 34, 11, '#4d8df0'); r(9, y + 20, 30, 3, '#93c5fd');
+        r(13, y + 8, 22, 13, WH); r(15, y + 1, 18, 8, WH); r(15, y + 2, 18, 2, RED);
+        if (back) { r(17, y + 10, 14, 1, '#c8d6e5'); r(17, y + 14, 14, 1, '#c8d6e5'); r(30, y + 4, 2, 3, RED); } else eyes(18, 27, y + 4, '#4d8df0');
+        r(8, y + 10 - frame, 5, 9, WH); r(35, y + 10 - frame, 5, 9, WH);
+      } else {
+        r(12, y + 18, 24, 14, WH); r(15, y + 6, 18, 12, WH);
+        r(16, y + 1, 16, 5, RED); r(15, y + 5, 18, 2, WH);
+        if (!back) { eyes(18, 27, y + 9); r(22, y + 12, 5, 2, '#f19a33'); }
+        r(14, y + 17, 20, 3, RED); if (back) r(26, y + 20, 3, 6, RED);   // scarf tail down its back
+        if (!back) { r(36, y + 16 - frame, 5, 6, '#7a2c3a'); r(37, y + 14 - frame, 3, 2, GOLD); }
       }
       return true;
     }

@@ -12,7 +12,7 @@ const ITEMS = {
   protein_bar: ['Protein Bar', '蛋白棒'], steak: ['Steak', '牛扒'], streak_shield: ['Streak Shield', '連續保護盾'],
 };
 const QUESTS = {
-  catch3: ['Catch 3 December monsters', '捉 3 隻十二月新怪物'],
+  catch3: ['Catch 3 December or Christmas monsters', '捉 3 隻十二月或者聖誕新怪物'],
   days12: ['12 gym days', '去 12 日 gym'],
   tower10: ['Win 10 tower fights', '喺塔打贏 10 場'],
   raid5: ['Hit the group boss 5 times', '攻擊 group 魔王 5 次'],
@@ -30,7 +30,7 @@ function cardHtml(x, short) {
   const head = x.live
     ? t(`🎄 Christmas event · ends 1 Jan · ${left} day${left === 1 ? '' : 's'} left`, `🎄 聖誕活動 · 1 月 1 日完 · 仲有 ${left} 日`)
     : t('🎄 Christmas event is over: claim what you finished this week', '🎄 聖誕活動完咗：今個星期內領返完成咗嘅獎勵');
-  const boosts = `<p class="small xm-boosts">${t('December monsters turn up on 30% of wild tower floors, are 1.5× easier to catch, and tower coins are +50%.', '十二月新怪物會喺 30% 普通塔層出現、捉嘅機會 ×1.5，塔金幣 +50%。')}</p>`;
+  const boosts = `<p class="small xm-boosts">${t('December and Christmas monsters turn up on 30% of wild tower fights and are 1.5× easier to catch; tower coins +50%. Christmas week (21–27 Dec): Santa-Couch Krampus is every group’s boss.', '十二月同聖誕新怪物會喺 30% 普通塔層戰鬥出現，捉嘅機會 ×1.5；塔金幣 +50%。聖誕週（12 月 21–27 日）：每個 group 嘅魔王都係聖誕懶鬼坎卜斯。')}</p>`;
   if (short) return `<section class="card xmas-card short"><b>${head}</b>${x.live ? boosts : ''}</section>`;
   const g = x.gift;
   const gift = !x.live ? ''

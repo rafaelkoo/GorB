@@ -10,7 +10,7 @@ import { EX, isClimb } from './exercises.js';
 // ---------- parts ----------
 // Colour lists only ever grow at the end, so a saved index always means the same colour.
 import { drawDec } from './pixel-dec.js';
-const DEC_ART = [0, 1, 2, 3, 6, 7, 8, 9, 4, 5];   // species 24–33 → drawing in pixel-dec.js (the demo's order)
+const DEC_ART = [0, 1, 2, 3, 6, 7, 8, 9, 4, 5, 10, 11, 12, 13, 14];   // species 24–33 → drawing in pixel-dec.js (the demo's order)
 
 export const SKINS = ['#f7d9bf', '#eebc94', '#d99d6c', '#b5794b', '#8c5634', '#5f3a22',
   '#fde6d6', '#e3b483', '#c98a5a', '#6e4429', '#462a1a',                  // more natural tones
@@ -863,7 +863,13 @@ export const BOSSES = [
   { en: 'Traffic Snail', zh: '塞車蝸牛', evo: { en: 'Spin-Bike Snail', zh: '飛輪蝸牛' } },
   { en: 'Nap-Stretch Snake', zh: '拉筋瞓著蛇', evo: { en: 'Mobility Python', zh: '靈活性巨蟒' } },
   { en: 'All-You-Can-Eat Whale', zh: '放題巨鯨', evo: { en: 'Bulking Whale', zh: '增肌巨鯨' } },
-  { en: 'Hotpot Cauldron', zh: '宵夜邊爐鍋怪' }
+  { en: 'Hotpot Cauldron', zh: '宵夜邊爐鍋怪' },
+  // 34: Christmas-week group boss (a legend that can evolve), 35–38: Christmas event tower monsters
+  { en: 'Santa-Couch Krampus', zh: '聖誕懶鬼坎卜斯', evo: { en: 'Iron-Sleigh Krampus', zh: '鋼鐵雪橇坎卜斯' } },
+  { en: 'Gingerbread Loafer', zh: '懶洋洋薑餅人', evo: { en: 'Gingerbread Lifter', zh: '鐵血薑餅人' } },
+  { en: 'Gift-Wrap Mimic', zh: '拆禮物怪', evo: { en: 'Gym-Bag Knight', zh: '聖誕裝備騎士' } },
+  { en: 'Tinsel Elf', zh: '掛燈樹懶精靈', evo: { en: 'Pull-Up Elf', zh: '單槓聖誕精靈' } },
+  { en: 'Mulled-Wine Snowman', zh: '微醺雪人', evo: { en: 'Ice-Bath Yeti', zh: '冰浴雪怪' } }
 ];
 // state: 'idle' | 'ko' | 'back' (seen from behind: your pet in a battle). 48×40 scene pixels.
 // evolved: the excuse turned motivation: a sweatband, a gold glow and sparkles.
