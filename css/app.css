@@ -1170,5 +1170,9 @@ canvas.dex-shadow { filter: brightness(0) opacity(.45); }
 .xm-q-top, .xm-q-bot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .xm-bar { height: 6px; border-radius: 999px; background: var(--mat-2, #2a3037); overflow: hidden; }
 .xm-bar i { display: block; height: 100%; background: #3fae62; }
-.xm-art { margin: -4px -4px 0; border-radius: calc(var(--r-card) - 2px); overflow: hidden; aspect-ratio: 1376 / 768; background: var(--floor); }
+.xm-art { margin: -4px -4px 0; border-radius: calc(var(--r-card) - 2px); overflow: hidden; aspect-ratio: 1031 / 490; background: var(--floor); }
 .xm-art img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.xm-pill { justify-self: start; background: #c62f2a; color: #fff; font-weight: 700; font-size: .78rem; padding: 3px 10px; border-radius: 999px; }
+.xm-title { margin: 0; font-size: 1.15rem; }
+.xm-lead { margin: 0; }
+.xm-left { margin: 0; color: var(--dust); }

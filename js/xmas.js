@@ -5,7 +5,7 @@ import { t } from './i18n.js';
 import { toast, showError } from './ui.js';
 
 // the picture at the top of the event card
-const EVENT_ART = 'assets/art/hero-banner-960.webp';
+const EVENT_ART = 'assets/art/christmas-banner.webp';   // Rafael's Christmas art
 
 const ITEMS = {
   ball: ['Protein Ball', '蛋白球'], great_ball: ['Mass Gainer Ball', '增肌球'], ultra_ball: ['Creatine Ball', '肌酸球'],
@@ -47,8 +47,11 @@ function cardHtml(x, short) {
   }).join('');
   // event art: Rafael's banner (swap EVENT_ART for the Christmas piece when it's ready)
   return `<section class="card xmas-card" id="xmasCard">
-    <figure class="xm-art"><img src="${EVENT_ART}" width="1376" height="768" loading="lazy" decoding="async" alt="${t('Gym or Bitch event art', 'Gym or Bitch 活動圖')}"></figure>
-    <div class="card-head"><h3>${head}</h3></div>
+    <figure class="xm-art"><img src="${EVENT_ART}" width="1031" height="490" loading="lazy" decoding="async" alt="${t('A lifter with a candy-cane barbell faces Santa-Couch Krampus, a gingerbread man, a gift box with teeth, an elf in fairy lights and a snowman', '一個人揸住拐杖糖槓鈴，對住聖誕懶鬼坎卜斯、薑餅人、有牙嘅禮物盒、纏住燈串嘅精靈同雪人')}"></figure>
+    <span class="xm-pill">🎄 ${t('Limited event · 1 Dec – 1 Jan', '限時活動 · 12 月 1 日 – 1 月 1 日')}</span>
+    <h3 class="xm-title">${t('Defeat Santa-Couch Krampus. Catch ’em before 1 Jan.', '打敗聖誕懶鬼坎卜斯。1 月 1 日前捉晒佢哋。')}</h3>
+    <p class="muted small xm-lead">${t('Every group faces Krampus in Christmas week (21–27 Dec), while 4 festive excuse-monsters roam the Tower. Miss the window and they’re gone until next year.', '聖誕週（12 月 21–27 日）每個 group 都要對付坎卜斯，另外有 4 隻聖誕藉口怪喺塔入面出沒。錯過咗就要等明年。')}</p>
+    ${x.live ? `<p class="small xm-left">${t(`${left} day${left === 1 ? '' : 's'} left`, `仲有 ${left} 日`)}</p>` : `<div class="card-head"><h3>${head}</h3></div>`}
     ${gift}${x.live ? boosts : ''}
     <ul class="xm-quests">${qs}</ul>
   </section>`;
