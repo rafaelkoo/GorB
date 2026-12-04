@@ -62,6 +62,7 @@ export async function shopScreen(user) {
   let items, mine, moves = [], cm = null;
   try { [items, mine, moves, cm] = await Promise.all([api.shopItems(), api.myBag(), api.allMoves().catch(() => []), api.characterMoves(user.id).catch(() => null)]); } catch (err) { showError(err); return; }
   moves = moves.filter(m => m.req_kind === 'shop');
+  items = items.filter(it => it.kind !== 'event');   // event items (Christmas tickets) aren't for sale
   const owned = new Set(cm?.bought || []);
   const draw = () => {
     el.querySelector('#shBody').innerHTML = `

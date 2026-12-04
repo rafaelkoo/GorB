@@ -3,6 +3,7 @@
 import * as api from './supa.js';
 import { t } from './i18n.js';
 import { toast, showError } from './ui.js';
+import { drawBoss } from './pixel.js';
 
 // the picture at the top of the event card
 const EVENT_ART = 'assets/art/christmas-banner.webp';   // Rafael's Christmas art
@@ -10,6 +11,7 @@ const EVENT_ART = 'assets/art/christmas-banner.webp';   // Rafael's Christmas ar
 const ITEMS = {
   ball: ['Protein Ball', '蛋白球'], great_ball: ['Mass Gainer Ball', '增肌球'], ultra_ball: ['Creatine Ball', '肌酸球'],
   protein_bar: ['Protein Bar', '蛋白棒'], steak: ['Steak', '牛扒'], streak_shield: ['Streak Shield', '連續保護盾'],
+  xmas_ticket: ['Christmas Ticket', '聖誕飛'],
 };
 const QUESTS = {
   catch3: ['Catch 3 December or Christmas monsters', '捉 3 隻十二月或者聖誕新怪物'],
@@ -17,6 +19,7 @@ const QUESTS = {
   tower10: ['Win 10 tower fights', '喺塔打贏 10 場'],
   raid5: ['Hit the group boss 5 times', '攻擊 group 魔王 5 次'],
 };
+const DAILY = { checkin: ['Check in today', '今日打卡'], tower: ['Win a tower fight today', '今日喺塔打贏一場'] };
 const itemsText = items => Object.entries(items || {}).map(([k, n]) => `${n} × ${t(...(ITEMS[k] || [k, k]))}`).join(', ');
 const prize = r => [r.coins ? `+${r.coins} 💧` : '', r.xp ? `+${r.xp} ${t('XP', '經驗')}` : '', itemsText(r.items)].filter(Boolean).join(' · ');
 
@@ -30,7 +33,7 @@ function cardHtml(x, short) {
   const head = x.live
     ? t(`🎄 Christmas event · ends 1 Jan · ${left} day${left === 1 ? '' : 's'} left`, `🎄 聖誕活動 · 1 月 1 日完 · 仲有 ${left} 日`)
     : t('🎄 Christmas event is over: claim what you finished this week', '🎄 聖誕活動完咗：今個星期內領返完成咗嘅獎勵');
-  const boosts = `<p class="small xm-boosts">${t('December and Christmas monsters turn up on 30% of wild tower fights and are 1.5× easier to catch; tower coins +50%. Christmas week (21–27 Dec): Santa-Couch Krampus is every group’s boss.', '十二月同聖誕新怪物會喺 30% 普通塔層戰鬥出現，捉嘅機會 ×1.5；塔金幣 +50%。聖誕週（12 月 21–27 日）：每個 group 嘅魔王都係聖誕懶鬼坎卜斯。')}</p>`;
+  const boosts = `<p class="small xm-boosts">${t('December monsters turn up on 30% of wild tower fights; December and Christmas monsters are 1.5× easier to catch; tower coins +50%. Christmas week (21–27 Dec): Santa-Couch Krampus is every group’s boss.', '十二月新怪物會喺 30% 普通塔層戰鬥出現；十二月同聖誕怪物捉嘅機會 ×1.5；塔金幣 +50%。聖誕週（12 月 21–27 日）：每個 group 嘅魔王都係聖誕懶鬼坎卜斯。')}</p>`;
   if (short) return `<section class="card xmas-card short"><b>${head}</b>${x.live ? boosts : ''}</section>`;
   const g = x.gift;
   const gift = !x.live ? ''
@@ -53,6 +56,15 @@ function cardHtml(x, short) {
     <p class="muted small xm-lead">${t('Every group faces Krampus in Christmas week (21–27 Dec), while 4 festive excuse-monsters roam the Tower. Miss the window and they’re gone until next year.', '聖誕週（12 月 21–27 日）每個 group 都要對付坎卜斯，另外有 4 隻聖誕藉口怪喺塔入面出沒。錯過咗就要等明年。')}</p>
     ${x.live ? `<p class="small xm-left">${t(`${left} day${left === 1 ? '' : 's'} left`, `仲有 ${left} 日`)}</p>` : `<div class="card-head"><h3>${head}</h3></div>`}
     ${gift}${x.live ? boosts : ''}
+    ${x.live ? `<h4 class="xm-sub">${t('Christmas monsters', '聖誕怪物')} · 🎟️ ${x.tickets ?? 0} ${t(`ticket${x.tickets === 1 ? '' : 's'}`, '張聖誕飛')}</h4>
+    <p class="muted small xm-lead">${t('Finish a Christmas quest to get tickets. A ticket = a fight against the one you pick; bring balls to catch it.', '完成聖誕任務就有聖誕飛。一張飛 = 揀一隻嚟打；帶定球捉佢。')}</p>
+    <ul class="xm-mons">${(x.monsters || []).map(m => `<li><canvas data-xsp="${m.idx}" width="96" height="80" aria-hidden="true"></canvas>
+      <b class="small">${t(m.en, m.zh)}</b>${m.have ? `<span class="small">✓ ${t('Caught', '捉咗')}</span>` : ''}
+      <button type="button" class="small-btn" data-xf="${m.idx}" ${(x.tickets ?? 0) < 1 ? 'disabled' : ''}>${t('Fight · 1 🎟️', '打 · 1 🎟️')}</button></li>`).join('')}</ul>
+    <h4 class="xm-sub">${t('Today’s Christmas quests', '今日聖誕任務')}</h4>
+    <ul class="xm-quests">${(x.daily || []).map(q => `<li class="xm-q ${q.claimed ? 'claimed' : ''}"><div class="xm-q-bot"><span><b class="small">${t(...DAILY[q.id])}</b> · <span class="small">+1 🎟️</span></span>
+      ${q.claimed ? `<span class="small">✓ ${t('Claimed', '已領')}</span>` : q.have >= q.need ? `<button type="button" class="small-btn" data-xd="${q.id}">${t('Claim', '領獎')}</button>` : `<span class="muted small">${t('Not yet', '未做')}</span>`}</div></li>`).join('')}</ul>
+    <h4 class="xm-sub">${t('Event quests', '活動任務')}</h4>` : ''}
     <ul class="xm-quests">${qs}</ul>
   </section>`;
 }
@@ -70,6 +82,16 @@ export async function mountXmas(slot, short = false) {
     e.currentTarget.disabled = true;
     try { const g = await api.xmasGift(); toast(`🎁 ${prize(g)}`); } catch (err) { showError(err); }
     mountXmas(slot);
+  });
+  slot.querySelectorAll('canvas[data-xsp]').forEach(c => drawBoss(c, +c.dataset.xsp, 0, 'idle', false));
+  slot.querySelectorAll('[data-xd]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { const r = await api.xmasClaimDaily(b.dataset.xd); toast(`🎄 ${prize(r)}`); } catch (err) { showError(err); }
+    mountXmas(slot);
+  });
+  slot.querySelectorAll('[data-xf]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { const id = await api.xmasFight(+b.dataset.xf); location.hash = `#/battle/${id}`; } catch (err) { showError(err); b.disabled = false; }
   });
   slot.querySelectorAll('[data-xq]').forEach(b => b.onclick = async () => {
     b.disabled = true;

@@ -134,6 +134,8 @@ export const setMoves = ids => sb.rpc('set_moves', { p_moves: ids }).then(must);
 export const myTower = () => sb.rpc('my_tower').then(must);
 export const xmasStatus = () => sb.rpc('xmas_status').then(must);
 export const xmasGift = () => sb.rpc('xmas_gift').then(must);
+export const xmasClaimDaily = quest => sb.rpc('xmas_claim_daily', { p_quest: quest }).then(must);
+export const xmasFight = species => sb.rpc('xmas_fight', { p_species: species }).then(must);
 export const xmasClaim = quest => sb.rpc('xmas_claim', { p_quest: quest }).then(must);
 export const towerFight = floor => sb.rpc('tower_fight', floor ? { p_floor: floor } : {}).then(must);
 // pets, shop and the boss lair

@@ -256,7 +256,7 @@ export async function battleScreen(user, id) {
   const me = bt.a === user.id ? 'a' : 'b', th = me === 'a' ? 'b' : 'a';
   if (bt.status === 'pending') { location.hash = bt.group_id ? `#/g/${bt.group_id}` : '#/me'; return; }
   const snap = bt.snap;
-  const back = bt.kind === 'tower' ? '#/tower' : bt.kind === 'lair' ? '#/lair' : bt.kind === 'test' ? '#/pets' : bt.group_id ? `#/g/${bt.group_id}` : '#/me';
+  const back = bt.kind === 'tower' ? '#/tower' : bt.kind === 'lair' ? (bt.pay === 'xmas' ? '#/' : '#/lair') : bt.kind === 'test' ? '#/pets' : bt.group_id ? `#/g/${bt.group_id}` : '#/me';
   const el = render(`
     <section class="bt-screen">
       <div class="bt-stage">
@@ -510,6 +510,10 @@ export async function battleScreen(user, id) {
         + (bt.kind === 'raid' ? ' ' + t(`A legend! Your attack still counts for ${bt.state.counts ?? 0} damage, and the boss fights on for your group.`, `傳說級！你今次攻擊照計 ${bt.state.counts ?? 0} 點傷害，魔王照樣留低俾 group 繼續打。`) : '');
       if (bt.kind === 'raid') head = '👑 ' + head;
       btns += `<a class="button" href="#/pets">🐾 ${t('See your pets', '睇寵物')}</a>`;
+    } else if (bt.kind === 'lair' && bt.pay === 'xmas') {   // a Christmas ticket fight (migration 069)
+      head = won ? t('You beat it! 🎄', '打贏咗！🎄') : t('It won this time', '今次佢贏');
+      body = won ? t('It got away, but you earned +15 💧 +20 XP. Next ticket, wear it down and throw a ball.', '佢走咗，但你攞到 +15 💧 +20 經驗。下張飛打殘佢再掟球。') : t('Train, bring a team, try again with another ticket.', '練勁啲、帶埋隊伍，用另一張飛再嚟。');
+      btns += `<a class="button" href="#/">🎄 ${t('Christmas event', '聖誕活動')}</a>`;
     } else if (bt.kind === 'lair') {
       head = won ? t('Boss beaten!', '打贏 Boss！') : t('The boss won this time', '今次 Boss 贏');
       body = won ? t('It got away, but you earned +15 💧 +20 XP. Catch it next time: the lower its HP, the better a ball works.', '佢走咗，但你攞到 +15 💧 +20 經驗。下次佢血越少，掟球就越易捉到。') : t('Train, bring a team, try again.', '練勁啲、帶埋隊伍，再嚟。');

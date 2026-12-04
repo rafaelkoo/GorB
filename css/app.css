@@ -1176,3 +1176,7 @@ canvas.dex-shadow { filter: brightness(0) opacity(.45); }
 .xm-title { margin: 0; font-size: 1.15rem; }
 .xm-lead { margin: 0; }
 .xm-left { margin: 0; color: var(--dust); }
+.xm-sub { margin: 4px 0 0; font-size: .95rem; }
+.xm-mons { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.xm-mons li { display: grid; justify-items: center; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-ctl); text-align: center; }
+.xm-mons canvas { image-rendering: pixelated; width: 96px; height: 80px; }
