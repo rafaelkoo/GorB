@@ -4,6 +4,9 @@ import * as api from './supa.js';
 import { t } from './i18n.js';
 import { toast, showError } from './ui.js';
 
+// the picture at the top of the event card
+const EVENT_ART = 'assets/art/hero-banner-960.webp';
+
 const ITEMS = {
   ball: ['Protein Ball', '蛋白球'], great_ball: ['Mass Gainer Ball', '增肌球'], ultra_ball: ['Creatine Ball', '肌酸球'],
   protein_bar: ['Protein Bar', '蛋白棒'], steak: ['Steak', '牛扒'], streak_shield: ['Streak Shield', '連續保護盾'],
@@ -42,7 +45,9 @@ function cardHtml(x, short) {
       <div class="xm-q-bot"><span class="small">${prize(q)}</span>
         ${q.claimed ? `<span class="small">✓ ${t('Claimed', '已領')}</span>` : done ? `<button type="button" class="small-btn" data-xq="${q.id}">${t('Claim', '領獎')}</button>` : ''}</div></li>`;
   }).join('');
+  // event art: Rafael's banner (swap EVENT_ART for the Christmas piece when it's ready)
   return `<section class="card xmas-card" id="xmasCard">
+    <figure class="xm-art"><img src="${EVENT_ART}" width="1376" height="768" loading="lazy" decoding="async" alt="${t('Gym or Bitch event art', 'Gym or Bitch 活動圖')}"></figure>
     <div class="card-head"><h3>${head}</h3></div>
     ${gift}${x.live ? boosts : ''}
     <ul class="xm-quests">${qs}</ul>
