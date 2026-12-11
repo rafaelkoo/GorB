@@ -28,6 +28,27 @@ function daysLeft(ends) {
   return Math.max(0, Math.ceil(ms / 86400000));
 }
 
+// minimised (remembered on this phone): a one-line card, so the boss card below stays in view
+const MIN_KEY = 'gob_xmas_min';
+const isMin = () => { try { return localStorage.getItem(MIN_KEY) === '1'; } catch { return false; } };
+const setMin = on => { try { on ? localStorage.setItem(MIN_KEY, '1') : localStorage.removeItem(MIN_KEY); } catch {} };
+
+function miniHtml(x, left) {
+  const ready = (x.quests || []).filter(q => q.have >= q.need && !q.claimed).length + (x.daily || []).filter(q => q.have >= q.need && !q.claimed).length;
+  const bits = [
+    x.live && x.checked_in && !x.gift ? `<span class="xm-chip hot">🎁 ${t('Present ready', '有禮物拆')}</span>` : '',
+    ready ? `<span class="xm-chip hot">${t(`${ready} to claim`, `${ready} 個獎未領`)}</span>` : '',
+    x.live ? `<span class="xm-chip">🎟️ ${x.tickets ?? 0}</span>` : '',
+  ].join('');
+  return `<section class="card xmas-card mini" id="xmasCard">
+    <button type="button" class="xm-mini-row" id="xmToggle" aria-expanded="false">
+      <span class="xm-mini-head"><b>🎄 ${t('Christmas event', '聖誕活動')}</b> <span class="muted small">${x.live ? t(`${left} day${left === 1 ? '' : 's'} left`, `仲有 ${left} 日`) : t('over: claim your rewards', '完咗：領返獎勵')}</span></span>
+      <span class="xm-chips">${bits}</span><span class="xm-caret" aria-hidden="true">⌄</span>
+      <span class="sr-only">${t('Show the Christmas event', '打開聖誕活動')}</span>
+    </button>
+  </section>`;
+}
+
 function cardHtml(x, short) {
   const left = daysLeft(x.ends);
   const head = x.live
@@ -35,6 +56,7 @@ function cardHtml(x, short) {
     : t('🎄 Christmas event is over: claim what you finished this week', '🎄 聖誕活動完咗：今個星期內領返完成咗嘅獎勵');
   const boosts = `<p class="small xm-boosts">${t('December monsters turn up on 30% of wild tower fights; December and Christmas monsters are 1.5× easier to catch; tower coins +50%. Christmas week (21–27 Dec): Santa-Couch Krampus is every group’s boss.', '十二月新怪物會喺 30% 普通塔層戰鬥出現；十二月同聖誕怪物捉嘅機會 ×1.5；塔金幣 +50%。聖誕週（12 月 21–27 日）：每個 group 嘅魔王都係聖誕懶鬼坎卜斯。')}</p>`;
   if (short) return `<section class="card xmas-card short"><b>${head}</b>${x.live ? boosts : ''}</section>`;
+  if (isMin()) return miniHtml(x, left);
   const g = x.gift;
   const gift = !x.live ? ''
     : g ? `<p class="xm-gift done">🎁 ${t('Today’s present', '今日禮物')}: <b>${prize(g)}</b></p>`
@@ -50,6 +72,7 @@ function cardHtml(x, short) {
   }).join('');
   // event art: Rafael's banner (swap EVENT_ART for the Christmas piece when it's ready)
   return `<section class="card xmas-card" id="xmasCard">
+    <button type="button" class="xm-min-btn" id="xmToggle" aria-expanded="true">⌃ ${t('Minimise', '收埋')}</button>
     <figure class="xm-art"><img src="${EVENT_ART}" width="1031" height="490" loading="lazy" decoding="async" alt="${t('A lifter with a candy-cane barbell faces Santa-Couch Krampus, a gingerbread man, a gift box with teeth, an elf in fairy lights and a snowman', '一個人揸住拐杖糖槓鈴，對住聖誕懶鬼坎卜斯、薑餅人、有牙嘅禮物盒、纏住燈串嘅精靈同雪人')}"></figure>
     <span class="xm-pill">🎄 ${t('Limited event · 1 Dec – 1 Jan', '限時活動 · 12 月 1 日 – 1 月 1 日')}</span>
     <h3 class="xm-title">${t('Defeat Santa-Couch Krampus. Catch ’em before 1 Jan.', '打敗聖誕懶鬼坎卜斯。1 月 1 日前捉晒佢哋。')}</h3>
@@ -78,6 +101,9 @@ export async function mountXmas(slot, short = false) {
   if (!x.live && (short || !left)) { slot.innerHTML = ''; return; }
   slot.innerHTML = cardHtml(x, short);
   if (short) return;
+  slot.querySelector('#xmToggle')?.addEventListener('click', () => {
+    setMin(!isMin()); slot.innerHTML = cardHtml(x, false); mountXmas(slot);
+  });
   slot.querySelector('#xmGift')?.addEventListener('click', async e => {
     e.currentTarget.disabled = true;
     try { const g = await api.xmasGift(); toast(`🎁 ${prize(g)}`); } catch (err) { showError(err); }
