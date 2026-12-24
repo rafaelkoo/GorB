@@ -13,8 +13,9 @@ export function coverage(rows, weekStart) {
 }
 
 const CAT_ZH = { chest: '胸', back: '背', legs: '腿', shoulders: '肩', arms: '手臂', core: '核心', other: '其他' };
+export const coverageRows = cov => `<div class="cov">${Object.keys(CATS).filter(k => WEEK_SETS[k]).map(k => { const v = cov[k] || 0, goal = WEEK_SETS[k]; return `<div class="cov-row"><span>${t(CATS[k], CAT_ZH[k])}</span>
+      <span class="bar ${v >= goal ? 'hit' : ''}" role="img" aria-label="${t(CATS[k], CAT_ZH[k])} ${v}/${goal}"><i style="width:${Math.min(100, Math.round(v / goal * 100))}%"></i></span><b>${v}/${goal}</b></div>`; }).join('')}</div>`;
 export function coverageHtml(cov) {
   return `<section class="card"><div class="card-head"><h3>${t('Muscle groups this week', '本週肌群')}</h3><span class="muted small">${t('sets / target', '組數 / 目標')}</span></div>
-    <div class="cov">${Object.keys(CATS).filter(k => WEEK_SETS[k]).map(k => { const v = cov[k] || 0, goal = WEEK_SETS[k]; return `<div class="cov-row"><span>${t(CATS[k], CAT_ZH[k])}</span>
-      <span class="bar ${v >= goal ? 'hit' : ''}" role="img" aria-label="${t(CATS[k], CAT_ZH[k])} ${v}/${goal}"><i style="width:${Math.min(100, Math.round(v / goal * 100))}%"></i></span><b>${v}/${goal}</b></div>`; }).join('')}</div></section>`;
+    ${coverageRows(cov)}</section>`;
 }

@@ -6,7 +6,8 @@ import { EXERCISES, EX, CATS, BIG_FOUR, isTimed, isClimb, GRADES, vGrade, search
 import { t, getLang, fmtDay, fmtLongToday } from './i18n.js';
 import { cleanPlan, dayName, suggestDay, findItem } from './plan.js';
 import { openExercise } from './exsheet.js';
-import { nextLoad, holdNext } from './coach.js';
+import { suggest, holdNext, isEasyWeek, easyMonday } from './coach.js';
+import { ruleSheet, canRule } from './progression.js';
 import { startRest, stopRest } from './timer.js';
 import { coverage, coverageHtml } from './score.js';
 import { gameOn } from './gamestate.js';
@@ -110,13 +111,16 @@ export async function logScreen(user) {
   const planRange = id => { const e = (pickedDay()?.items || []).find(x => x.id === id) || findItem(fullPlan, id); if (e) return [e.lo || e.reps, e.reps]; if (sc) { const [, lo, hi] = schemeFor(sc, id); return [lo, hi]; } return [null, null]; };
   const twice = scKey === 'fat' || scKey === 'endurance';
   const inPlan = id => !!((pickedDay()?.items || []).find(x => x.id === id) || findItem(fullPlan, id));
-  const coach = id => (isClimb(id) ? null : isTimed(id) ? holdNext(id, history[id], today, ...planRange(id), inPlan(id)) : nextLoad(id, history[id], today, ...planRange(id), { twice }));
+  const coach = id => (isClimb(id) ? null : isTimed(id) ? holdNext(id, history[id], today, ...planRange(id), inPlan(id)) : suggest(id, history[id], today, { lo: planRange(id)[0], hi: planRange(id)[1], sets: planSets(id), twice, rule: fullPlan.rules?.[id], easy: fullPlan.easy }));
+  const planSets = id => ((pickedDay()?.items || []).find(x => x.id === id) || findItem(fullPlan, id))?.sets || null;
   // plan gives sets; the coach's next load gives kg × reps; otherwise last time's weights
   const itemsFor = day => (day?.items || []).map(e => {
     const c = coach(e.id), last = past(e.id).at(-1)?.sets || [];
     const ss = e.ss ? { ss: true } : {};
     if (isClimb(e.id)) return { id: e.id, ...ss, sets: Array.from({ length: e.sets }, () => ({ kg: climbStart(e.id), reps: 0 })) };
     // start from what you did last time; the suggestion is only used when you tap Use (or there's no last time)
+    // easy weeks always start from the lighter numbers; otherwise only if you asked for it to be filled in
+    if (c && !isTimed(e.id) && (c.easy || fullPlan.fill)) return { id: e.id, ...ss, sets: Array.from({ length: c.sets || e.sets }, () => ({ kg: c.kg, reps: c.reps })) };
     return { id: e.id, ...ss, sets: Array.from({ length: e.sets }, (_, j) => { const l = last[j] || last.at(-1);
       return l ? { kg: l.kg ?? null, reps: l.reps ?? e.lo ?? e.reps } : c ? { kg: c.kg, reps: c.reps } : { kg: null, reps: e.lo || e.reps }; }) };
   });
@@ -191,6 +195,7 @@ export async function logScreen(user) {
           <button data-pick="" aria-pressed="${!draft.dayId}" class="${draft.dayId ? '' : 'on'}">${t('Free workout', '自由訓練')}</button></div>
         ${pickMsg ? `<p class="muted small">${esc(pickMsg)}</p>` : suggested && !draft.saved && !fullPlan.free ? `<p class="muted small">★ ${esc(suggested.on.includes(weekday) ? t('Set for today', '今日嘅計劃') : t('Next in your rotation', '輪到呢個'))}</p>` : ''}
       </section>` : ''}
+      ${isEasyWeek(fullPlan.easy, today) ? `<div class="coach down easy-week"><p><b>${t('Easy week', '減量週')}</b> ${t('Half the sets, about 10% lighter. It won’t change your next weights.', '組數減半，重量減一成。唔會影響下次重量。')}</p><button class="ghost small-btn" id="skipEasy">${t('Train as usual', '照常練')}</button></div>` : ''}
       <label class="free-toggle"><input type="checkbox" id="freeMode" ${fullPlan.free ? 'checked' : ''}> <span>${t('I don’t follow a plan: always start with a free workout', '我冇固定課表：一開就係自由訓練')}</span></label>
       ${!draft.dayId ? (() => { const rec = recent().filter(id => !draft.items.some(it => it.id === id));
         return `<section class="recent-ex" aria-label="${t('Done recently', '最近做過')}">
@@ -217,7 +222,7 @@ export async function logScreen(user) {
             <button class="ghost x" data-act="more" aria-label="${t('Note and options', '筆記同選項')}: ${esc(exName(it.id))}">⋯</button></div>
           ${notes[it.id] ? `<button class="ex-note" data-act="more">${esc(notes[it.id])}</button>` : ''}
           <p class="muted last">${last ? `${t('Last time', '上次')} (${esc(fmtDay(last.date))}): ${esc(setsText(last.sets, it.id))}` : t('First time logging this', '第一次記錄呢個動作')}</p>
-          ${(() => { const c = coach(it.id); return c ? `<div class="coach ${c.kind}"><p><b>${t('Next', '下次')}: ${c.kg ? kg(c.kg) + ' × ' : ''}${c.reps}${isTimed(it.id) ? 's' : ''}</b> ${esc(t(c.en, c.zh))}</p>
+          ${(() => { const c = coach(it.id); return c ? `<div class="coach ${c.kind}"><p><b>${t('Next', '下次')}: ${c.kg ? kg(c.kg) + ' × ' : ''}${c.reps}${isTimed(it.id) ? 's' : ''}${c.sets ? t(` · ${c.sets} sets`, ` · ${c.sets} 組`) : ''}</b> ${esc(t(c.en, c.zh))}</p>
             ${last && work.length && work.every(x => +x.kg === +c.kg && +x.reps === +c.reps)
               ? `<button class="ghost small-btn" data-act="uselast">${t('Undo', '還原')}</button>`
               : `<button class="ghost small-btn" data-act="usecoach">${t('Use', '套用')}</button>`}</div>` : ''; })()}
@@ -288,7 +293,7 @@ export async function logScreen(user) {
             if (exDone(it)) { delete it.fold; foldedNow = +card.dataset.i; }
           } else { stopHold(); hold = { i: +card.dataset.i, j, t0: Date.now() }; holdTick = setInterval(() => { const el = $app().querySelector('.hold.on'); if (el) el.textContent = holdSecs() + 's'; else stopHold(); }, 250); }
         }
-        if (act === 'usecoach') { const c = coach(it.id); if (c) workSets(it).forEach(x => { x.kg = c.kg; x.reps = c.reps; }); }
+        if (act === 'usecoach') { const c = coach(it.id); if (c) { const w = workSets(it); while (c.sets && w.length < c.sets) { const x = {}; it.sets.push(x); w.push(x); } while (c.easy && w.length > c.sets && !w.at(-1).done) it.sets.splice(it.sets.indexOf(w.pop()), 1); w.forEach(x => { if (!x.done) { x.kg = c.kg; x.reps = c.reps; } }); } }
         // back to what you did last time
         if (act === 'uselast') { const l = past(it.id).at(-1)?.sets || []; if (l.length) workSets(it).forEach((x, j) => { const s = l[j] || l.at(-1); x.kg = s.kg; x.reps = s.reps; }); }
         keep(); draw();
@@ -308,6 +313,13 @@ export async function logScreen(user) {
       else draft.items.push({ id, sets: last ? last.sets.map(s => ({ kg: s.kg, reps: s.reps })) : [{ kg: null, reps: null }] });
       keep(); draw();
     };
+    $app().querySelector('#skipEasy')?.addEventListener('click', async () => {
+      fullPlan.easy.skip = [...(fullPlan.easy.skip || []), easyMonday(today)];
+      try { await api.savePlan(user.id, cleanPlan(fullPlan)); } catch (err) { return showError(err); }
+      // nothing done yet: put the normal numbers back
+      if (!draft.items.some(it => it.fromSave || it.sets.some(s => s.done))) { draft = { ...draft, items: itemsFor(pickedDay()) }; keep(); }
+      draw();
+    });
     $app().querySelector('#addex').onclick = () => picker(addEx);
     $app().querySelectorAll('[data-recent]').forEach(b => b.onclick = () => { addEx(b.dataset.recent); popAfter(`.ex:last-of-type`); });
     $app().querySelector('#freeMode').onchange = async e => {
@@ -345,6 +357,7 @@ export async function logScreen(user) {
       <label class="field">${t('Note (you see it every time)', '筆記（每次做都會見到）')}<input id="exNote" maxlength="200" value="${esc(notes[it.id] || '')}" placeholder="${t('e.g. seat on 4', '例如：座椅較 4 格')}" autocomplete="off"></label>
       <button>${t('Save note', '儲存筆記')}</button>
       ${can ? `<button type="button" class="ghost" id="ssBtn">${it.ss ? t('Undo the superset', '取消超級組') : t(`Superset with ${esc(exName(below.id))}`, `同「${esc(exName(below.id))}」做超級組`)}</button>` : ''}
+      ${canRule(it.id) ? `<button type="button" class="ghost" id="ruleBtn">${t('How the next weight is worked out', '下次重量點計')}</button>` : ''}
       <button type="button" class="ghost danger" id="dropEx">${t('Take it off today', '今日唔做，移除')}</button></form>`;
     box.addEventListener('click', e => { if (e.target === box || e.target.closest('[data-close]')) box.remove(); });
     box.querySelector('form').onsubmit = async e => {
@@ -358,6 +371,7 @@ export async function logScreen(user) {
       if (k >= 0 && list[k + 1]?.id === below?.id) { if (it.ss) list[k].ss = true; else delete list[k].ss; api.savePlan(user.id, cleanPlan(fullPlan)).catch(showError); }
       box.remove(); keep(); draw();
     });
+    box.querySelector('#ruleBtn')?.addEventListener('click', () => { box.remove(); ruleSheet(user, it.id, exName(it.id), fullPlan, planRange(it.id), draw); });
     box.querySelector('#dropEx').onclick = () => { if (draft.items[i - 1]) delete draft.items[i - 1].ss; draft.items.splice(i, 1); box.remove(); keep(); draw(); };
     document.body.append(box);
   }

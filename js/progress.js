@@ -3,15 +3,16 @@
 import * as api from './supa.js';
 import { t, getLang, fmtDay } from './i18n.js';
 import { esc, render, showError, toast, openPhoto } from './ui.js';
-import { EX, BIG_FOUR, WD } from './exercises.js';
+import { EX, BIG_FOUR, WD, vGrade, isClimb } from './exercises.js';
 import { exName, kg, bySession, prOf, setsText } from './tracker.js';
 import { openExercise } from './exsheet.js';
-import { coverage, coverageHtml } from './score.js';
+import { coverage, coverageRows } from './score.js';
 import { reviewDue } from './review.js';
 import { strengthCardHtml, maintenance } from './me.js';
 import { bodyAdvice } from './coach.js';
 import { trendOf, volumeOf } from './trend.js';
-import { lineChart, wireCharts, miniLine } from './chart.js';
+import { lineChart, wireCharts, miniLine, fitLine, trendText } from './chart.js';
+import { muscleSets, recentPrs, balance } from './stats.js';
 import { shrinkPhoto } from './camera.js';
 import { ICON } from './icons.js';
 
@@ -21,7 +22,7 @@ const DAY_ZH = { Mon: '一', Tue: '二', Wed: '三', Thu: '四', Fri: '五', Sat
 const PARTS = { waist: ['Waist', '腰'], chest: ['Chest', '胸'], arm: ['Arm', '手臂'], thigh: ['Thigh', '大腿'], hips: ['Hips', '臀'], shoulders: ['Shoulders', '肩'] };
 const partName = p => t(...PARTS[p]);
 const num = v => Number(String(v).trim().replace(',', '.'));
-let month = null, picked = null, part = 'waist';   // remembered while the app is open
+let month = null, picked = null, part = 'waist', calView = 'month', weekBy = 'days', musc = 'week';   // remembered while the app is open
 
 export async function progScreen(user, view) {
   const body = view === 'body';
@@ -30,6 +31,8 @@ export async function progScreen(user, view) {
     <nav class="seg two" aria-label="${t('Progress', '進度')}"><a href="#/prog" class="${body ? '' : 'on'}" ${body ? '' : 'aria-current="page"'}>${t('Training', '訓練')}</a><a href="#/prog/body" class="${body ? 'on' : ''}" ${body ? 'aria-current="page"' : ''}>${t('Body', '身體')}</a></nav>`;
   return body ? bodyView(user, head) : trainView(user, head);
 }
+
+const volTxt = v => (v >= 10000 ? t(`${(v / 1000).toFixed(1)} t`, `${(v / 1000).toFixed(1)} 噸`) : `${Math.round(v).toLocaleString()} kg`);
 
 // ---------- training ----------
 async function trainView(user, head) {
@@ -42,17 +45,14 @@ async function trainView(user, head) {
     const list = sessions[id], tr = trendOf(id, list);
     return `<button class="lift" data-open="${id}"><span class="lift-t"><b>${esc(exName(id))}</b><small class="muted">${esc(fmtDay(list.at(-1).date))} · ${esc(setsText(list.at(-1).sets, id))}</small></span>${miniLine(tr.values, tr.state)}<span class="trend ${tr.state}">${tr.label}</span></button>`;
   };
-  // the last 30 days against the 30 before
-  const sum = (from, to) => {
-    const s = { vol: 0, sets: 0, prs: 0 };
-    for (const id of ids) { let best = 0; for (const x of sessions[id]) {
-      const top = Math.max(0, ...x.sets.filter(y => y.reps >= 1).map(y => y.kg)), isPr = best > 0 && top > best; best = Math.max(best, top);
-      if (x.date > from && x.date <= to) { s.vol += volumeOf(id, x.sets); s.sets += x.sets.filter(y => y.reps >= 1).length; if (isPr) s.prs++; } } }
-    return s;
-  };
+  // totals between two days (after from, up to and including to)
+  const sum = (from, to) => { const s = { vol: 0, sets: 0 }; for (const id of ids) for (const x of sessions[id]) if (x.date > from && x.date <= to) { s.vol += volumeOf(id, x.sets); s.sets += x.sets.filter(y => y.reps >= 1).length; } return s; };
+  const prs = recentPrs(sessions).filter(p => EX[p.id]);
   const a = sum(plus(today, -30), today), b = sum(plus(today, -60), plus(today, -30)), change = b.vol > 0 ? Math.round((a.vol / b.vol - 1) * 100) : null;
-  // gym days a week, last 8 weeks
-  const target = profile.days_per_week, weeks = Array.from({ length: 8 }, (_, i) => { const from = plus(weekStart, -7 * (7 - i)), to = plus(from, 6); return [...gym].filter(d => d >= from && d <= to).length; });
+  // the last 12 weeks: gym days, volume and sets
+  const target = profile.days_per_week, weeks = Array.from({ length: 12 }, (_, i) => { const from = plus(weekStart, -7 * (11 - i)), to = plus(from, 6), s = sum(plus(from, -1), to); return { days: [...gym].filter(d => d >= from && d <= to).length, vol: Math.round(s.vol), sets: s.sets }; });
+  const usual = weeks.slice(7, 11).filter(w => w.sets), avgSets = usual.length >= 3 ? usual.reduce((s, w) => s + w.sets, 0) / usual.length : 0, over = avgSets ? Math.round((weeks[11].sets / avgSets - 1) * 100) : 0;
+  const bal = balance(sessions, plus(today, -120));
   const latest = weights.at(-1) ? +weights.at(-1).weight_kg : null;
   const pbs = BIG_FOUR.map(id => [id, prOf(sessions[id] || []).kg]), total = pbs.reduce((s, x) => s + x[1], 0);
   month ||= today.slice(0, 7);
@@ -64,31 +64,71 @@ async function trainView(user, head) {
         : `<p class="muted">${ids.length ? t('Nothing logged in the last 45 days.', '最近 45 日冇記錄。') : t('Log your first workout and it shows up here.', '記低第一次訓練，呢度就會有。')} <a class="link" href="#/log">${t('Log', '記錄')} ›</a></p>`}
       ${old.length ? `<details class="fold-in"><summary>${t(`Done before (${old.length})`, `以前做過（${old.length}）`)}</summary><div class="lifts">${old.map(line).join('')}</div></details>` : ''}</section>
     <section class="card" id="cal"></section>
-    <section class="card"><div class="card-head"><h3>${t('Gym days a week', '每週去 gym')}</h3><span class="muted small">${target ? t(`Target ${target}`, `目標 ${target} 日`) : `<a class="link" href="#/me">${t('Set a target', '定目標')} ›</a>`}</span></div>
-      <div class="wkbars" role="img" aria-label="${t('Gym days in each of the last 8 weeks', '最近 8 個星期每週日數')}: ${weeks.join(', ')}">${weeks.map(n => `<div><b>${n}</b><i class="${target && n >= target ? 'hit' : ''}" style="height:${Math.round(n / 7 * 64) + 2}px"></i></div>`).join('')}</div>
-      <div class="card-head muted small"><span>${t('7 weeks ago', '7 個星期前')}</span><span>${t('This week', '今個星期')}</span></div>
-      <a class="link" href="#/review">${t('Weekly review', '每週回顧')} ›</a></section>
-    ${rows.length ? coverageHtml(coverage(rows, weekStart)) : ''}
+    <section class="card" id="weeks"></section>
+    ${rows.length ? '<section class="card" id="musc"></section>' : ''}
     ${a.sets || b.sets ? `<section class="card"><div class="card-head"><h3>${t('Last 30 days', '最近 30 日')}</h3>${change == null ? '' : `<span class="small ${change >= 0 ? 'trend up' : 'muted'}">${t(`${change >= 0 ? '+' : ''}${change}% volume vs the 30 before`, `總容量比之前 30 日${change >= 0 ? '多' : '少'} ${Math.abs(change)}%`)}</span>`}</div>
-      <div class="stats"><div><span class="muted">${t('Volume', '總容量')}</span><b>${a.vol >= 10000 ? t(`${(a.vol / 1000).toFixed(1)} t`, `${(a.vol / 1000).toFixed(1)} 噸`) : `${Math.round(a.vol).toLocaleString()} kg`}</b></div>
-        <div><span class="muted">${t('Sets', '組數')}</span><b>${a.sets}</b></div><div><span class="muted">PR</span><b>${a.prs}</b></div></div></section>` : ''}
-    ${total ? `<section class="card"><h3>${t('Personal bests', '個人最佳')}</h3><div class="pbs">${pbs.map(([id, v]) => `<div><span class="muted">${esc(exName(id))}</span><b>${v ? kg(v) : '—'}</b></div>`).join('')}
-      <div class="total"><span class="muted">${t('Total', '總和')}</span><b>${kg(total)}</b></div></div></section>` : ''}
-    ${strengthCardHtml(rows, latest, bp || {})}`);
+      <div class="stats"><div><span class="muted">${t('Volume', '總容量')}</span><b>${volTxt(a.vol)}</b></div>
+        <div><span class="muted">${t('Sets', '組數')}</span><b>${a.sets}</b></div><div><span class="muted">PR</span><b>${prs.filter(p => p.date > plus(today, -30)).length}</b></div></div></section>` : ''}
+    ${prs.length ? `<section class="card"><h3>${t('Latest PRs', '最近 PR')}</h3><div>${prs.slice(0, 5).map(p => `<button class="cal-ex" data-open="${p.id}"><span>${esc(exName(p.id))}<br><small class="muted">${esc(fmtDay(p.date))}</small></span><span class="pr-n"><b>${isClimb(p.id) ? vGrade(p.kg) : kg(p.kg)}</b><small class="trend up">${isClimb(p.id) ? t(`was ${vGrade(p.was)}`, `之前 ${vGrade(p.was)}`) : `+${+(p.kg - p.was).toFixed(2)}`}</small></span></button>`).join('')}</div></section>` : ''}
+    ${bal ? `<section class="card"><h3>${t('Strength balance', '力量平衡')}</h3>
+      <p>${bal.behind ? t(`${esc(exName(bal.behind.id))} is behind the rest by about ${kg(bal.behind.gap)}`, `${esc(exName(bal.behind.id))}落後咗，大約差 ${kg(bal.behind.gap)}`) : t('Your main lifts are in balance', '你啲主要動作幾平均')}</p>
+      <div class="cov">${bal.lifts.map(l => `<div class="cov-row bal"><span>${esc(exName(l.id))}</span><span class="bar ${l.pct >= 90 ? 'hit' : 'warn'}" role="img" aria-label="${l.pct}%"><i style="width:${Math.min(100, Math.round(l.pct / 1.3))}%"></i></span><b>${kg(l.e1)}</b></div>`).join('')}</div>
+      <p class="muted small">${t('Est. 1RM from the last 4 months against common proportions (squat 100, deadlift 120, bench 75, row 60, overhead press 45). People differ, so treat it as a rough guide.', '用最近 4 個月嘅估算 1RM，對比常見比例（深蹲 100、硬舉 120、臥推 75、划船 60、肩推 45）。每個人身形唔同，只係大概參考。')}</p></section>` : ''}
+    ${total ? `<details class="card fold-in"><summary>${t('Personal bests and strength level', '個人最佳同力量等級')}</summary><div class="pbs">${pbs.map(([id, v]) => `<div><span class="muted">${esc(exName(id))}</span><b>${v ? kg(v) : '—'}</b></div>`).join('')}
+      <div class="total"><span class="muted">${t('Total', '總和')}</span><b>${kg(total)}</b></div></div>${strengthCardHtml(rows, latest, bp || {})}</details>` : strengthCardHtml(rows, latest, bp || {})}`);
   el.querySelectorAll('[data-open]').forEach(x => x.onclick = () => openExercise(user, x.dataset.open, 'prog'));
 
+  const wk = el.querySelector('#weeks'), drawWeeks = () => {
+    const by = weekBy, vs = weeks.map(w => w[by]), top = by === 'days' ? 7 : Math.max(1, ...vs), tons = by === 'vol' && top >= 1000, short = v => (tons ? (v / 1000).toFixed(top >= 20000 ? 0 : 1) : v);
+    wk.innerHTML = `<div class="card-head"><h3>${t('Week by week', '每週走勢')}</h3>${by === 'days' ? `<span class="muted small">${target ? t(`Target ${target}`, `目標 ${target} 日`) : `<a class="link" href="#/me">${t('Set a target', '定目標')} ›</a>`}</span>` : `<span class="muted small">${by === 'sets' ? t('sets', '組') : tons ? t('tonnes', '噸') : 'kg'}</span>`}</div>
+      <div class="chips">${[['days', t('Gym days', '日數')], ['vol', t('Volume', '總容量')], ['sets', t('Sets', '組數')]].map(([k, l]) => `<button data-wb="${k}" class="${k === by ? 'on' : ''}" aria-pressed="${k === by}">${l}</button>`).join('')}</div>
+      <div class="wkbars twelve" role="img" aria-label="${t('Last 12 weeks', '最近 12 個星期')}: ${vs.join(', ')}">${vs.map((v, i) => `<div><b>${v ? short(v) : ''}</b><i class="${by === 'days' ? (target && v >= target ? 'hit' : '') : i === 11 ? 'now' : 'hit'}" style="height:${Math.round(v / top * 64) + 2}px"></i></div>`).join('')}</div>
+      <div class="card-head muted small"><span>${t('11 weeks ago', '11 個星期前')}</span><span>${t('This week', '今個星期')}</span></div>
+      ${over >= 30 ? `<p class="advice behind">${t(`${over}% more sets than your usual week. Watch your recovery.`, `今個星期組數比平時多 ${over}%，留意休息。`)}</p>` : ''}
+      <a class="link" href="#/review">${t('Weekly review', '每週回顧')} ›</a>`;
+    wk.querySelectorAll('[data-wb]').forEach(x => x.onclick = () => { weekBy = x.dataset.wb; drawWeeks(); });
+  };
+  drawWeeks();
+  const mu = el.querySelector('#musc'), drawMusc = () => {
+    const n = musc === 'week' ? 0 : +musc, m = n ? muscleSets(rows, plus(today, -n), today) : null, top = m ? Math.max(1, ...m.map(x => x.sets)) : 1;
+    mu.innerHTML = `<div class="card-head"><h3>${t('Muscles', '練咗邊啲肌肉')}</h3><span class="muted small">${n ? t('sets a week', '每週組數') : t('sets / target', '組數 / 目標')}</span></div>
+      <div class="chips">${[['week', t('This week', '今個星期')], ['30', t('30 days', '30 日')], ['90', t('90 days', '90 日')]].map(([k, l]) => `<button data-mu="${k}" class="${k === musc ? 'on' : ''}" aria-pressed="${k === musc}">${l}</button>`).join('')}</div>
+      ${!n ? coverageRows(coverage(rows, weekStart)) : `<div class="cov">${m.filter(x => x.sets).map(x => `<div class="cov-row mus"><span>${esc(t(x.en, x.zh))}</span><span class="bar"><i style="width:${Math.max(3, Math.round(x.sets / top * 100))}%"></i></span><b>${(x.sets / (n / 7)).toFixed(1)}</b><small class="muted">${x.ago === 0 ? t('today', '今日') : t(`${x.ago}d ago`, `${x.ago} 日前`)}</small></div>`).join('')}</div>
+        ${m.some(x => !x.sets) ? `<p class="advice behind">${t(`Not trained in this time: ${m.filter(x => !x.sets).map(x => x.en).join(', ')}`, `呢段時間未練：${m.filter(x => !x.sets).map(x => x.zh).join('、')}`)}</p>` : ''}
+        <p class="muted small">${t('A set counts fully for the main muscle and half for the helpers.', '每組計主要肌肉一組，協助嘅肌肉計半組。')}</p>`}`;
+    mu.querySelectorAll('[data-mu]').forEach(x => x.onclick = () => { musc = x.dataset.mu; drawMusc(); });
+  };
+  if (mu) drawMusc();
+
   const cal = el.querySelector('#cal');
+  const perDay = {}; for (const r of rows) if (r.reps >= 1) perDay[r.performed_on] = (perDay[r.performed_on] || 0) + 1;
+  const viewSeg = () => `<div class="seg two">${[['month', t('Month', '月')], ['half', t('6 months', '半年')]].map(([k, l]) => `<button data-cv="${k}" class="${calView === k ? 'on' : ''}" aria-pressed="${calView === k}">${l}</button>`).join('')}</div>`;
+  const wireSeg = () => cal.querySelectorAll('[data-cv]').forEach(x => x.onclick = () => { calView = x.dataset.cv; drawCal(); });
+  const drawHalf = () => {
+    const start = plus(weekStart, -7 * 25), n = 26 * 7, days = Array.from({ length: n }, (_, i) => plus(start, i)), on = days.filter(d => gym.has(d) || logged.has(d)).length;
+    // darker = more sets that day; a check-in with nothing logged gets the lightest shade
+    const lv = d => { const s = perDay[d] || 0; return s >= 16 ? 4 : s >= 9 ? 3 : s ? 2 : gym.has(d) ? 1 : 0; };
+    const months = Array.from({ length: 26 }, (_, w) => { const d = days[w * 7]; return w && d.slice(5, 7) !== days[(w - 1) * 7].slice(5, 7) ? t(new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { month: 'short' }), `${+d.slice(5, 7)}月`) : ''; });
+    cal.innerHTML = `<h3>${t('Training days', '訓練日')}</h3>${viewSeg()}
+      <div class="heat-m">${months.map(m => `<span>${m}</span>`).join('')}</div>
+      <div class="heat" role="img" aria-label="${t(`${on} training days in 6 months`, `半年內練咗 ${on} 日`)}">${days.map(d => (d > today ? '<i class="none"></i>' : `<i class="l${lv(d)}" data-hd="${d}"></i>`)).join('')}</div>
+      <div class="card-head muted small"><span>${t(`${on} days in 6 months`, `半年 ${on} 日`)}</span><span class="heat-key">${t('Less', '少')}<i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i>${t('More sets', '多組')}</span></div>`;
+    wireSeg();
+    cal.querySelector('.heat').onclick = e => { const d = e.target.dataset.hd; if (!d) return; month = d.slice(0, 7); picked = gym.has(d) || logged.has(d) ? d : null; calView = 'month'; drawCal(); };
+  };
   const drawCal = () => {
+    if (calView === 'half') return drawHalf();
     const [y, m] = month.split('-').map(Number), n = new Date(Date.UTC(y, m, 0)).getUTCDate(), lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
     const days = Array.from({ length: n }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`), on = days.filter(d => gym.has(d) || logged.has(d));
     if (!picked || !picked.startsWith(month)) picked = on.at(-1) || null;
     const did = picked ? ids.filter(id => sessions[id].some(s => s.date === picked)) : [];
     const title = new Date(`${month}-15T12:00:00Z`).toLocaleDateString(getLang() === 'zh' ? 'zh-HK' : 'en-GB', { month: 'long', year: 'numeric' });
-    cal.innerHTML = `<div class="card-head"><h3>${esc(title)}</h3><span class="cal-nav"><button class="ghost x" data-mv="-1" aria-label="${t('Previous month', '上個月')}">‹</button><button class="ghost x" data-mv="1" ${month >= today.slice(0, 7) ? 'disabled' : ''} aria-label="${t('Next month', '下個月')}">›</button></span></div>
+    cal.innerHTML = `<div class="card-head"><h3>${esc(title)}</h3><span class="cal-nav"><button class="ghost x" data-mv="-1" aria-label="${t('Previous month', '上個月')}">‹</button><button class="ghost x" data-mv="1" ${month >= today.slice(0, 7) ? 'disabled' : ''} aria-label="${t('Next month', '下個月')}">›</button></span></div>${viewSeg()}
       <div class="cal">${WD.map(d => `<span>${t(d.slice(0, 1), DAY_ZH[d])}</span>`).join('')}${'<i></i>'.repeat(lead)}${days.map((d, i) => (gym.has(d) || logged.has(d)
         ? `<button data-day="${d}" class="${gym.has(d) ? 'gym' : 'only'} ${d === picked ? 'on' : ''}" aria-pressed="${d === picked}" aria-label="${esc(fmtDay(d))}">${i + 1}</button>` : `<i class="${d === today ? 'today' : ''}">${i + 1}</i>`)).join('')}</div>
       <p class="muted small">${t(`${days.filter(d => gym.has(d)).length} gym days`, `打咗卡 ${days.filter(d => gym.has(d)).length} 日`)}${on.some(d => !gym.has(d)) ? t(' · outlined = logged without a check-in', ' · 淨係有框 = 有記錄但冇打卡') : ''}</p>
       ${picked ? `<div class="cal-day"><b>${esc(fmtDay(picked))}</b>${did.length ? did.map(id => `<button class="cal-ex" data-open="${id}"><span>${esc(exName(id))}</span><small class="muted">${esc(setsText(sessions[id].find(s => s.date === picked).sets, id))}</small></button>`).join('') : `<p class="muted">${t('Checked in, no lifts logged.', '打咗卡，冇記錄舉重。')}</p>`}</div>` : ''}`;
+    wireSeg();
     cal.querySelectorAll('[data-mv]').forEach(x => x.onclick = () => { const d = new Date(Date.UTC(y, m - 1 + +x.dataset.mv, 1)); month = iso(d).slice(0, 7); picked = null; drawCal(); });
     cal.querySelectorAll('[data-day]').forEach(x => x.onclick = () => { picked = x.dataset.day; drawCal(); });
     cal.querySelectorAll('[data-open]').forEach(x => x.onclick = () => openExercise(user, x.dataset.open, 'hist'));
@@ -104,6 +144,7 @@ async function bodyView(user, head) {
   const b = bp || {}, latest = weights.at(-1) ? +weights.at(-1).weight_kg : null, first = weights[0] ? +weights[0].weight_kg : null, goalW = b.goal_weight_kg != null ? +b.goal_weight_kg : null;
   const again = () => bodyView(user, head).catch(showError);
   const list = all.filter(x => x.part === part), last = list.at(-1);
+  const wPts = weights.map(w => ({ v: +w.weight_kg, label: fmtDay(w.logged_on), day: w.logged_on }));
   const adv = bodyAdvice(weights, goalW, b.goal_date, maintenance(b, latest), today);
   const firstP = photos[0], lastP = photos.length > 1 ? photos.at(-1) : null;
   const urls = photos.length ? await api.progressLinks([firstP, lastP].filter(Boolean).map(p => p.path)).catch(() => ({})) : {};
@@ -113,12 +154,13 @@ async function bodyView(user, head) {
     <section class="card"><div class="card-head"><h3>${t('Body weight', '體重')}</h3>${b.share_body ? `<span class="pill on">${t('Shown to groups', 'Group 睇到')}</span>` : ''}</div>
       <div class="stats"><div><span class="muted">${t('Now', '而家')}</span><b>${latest ? kg(latest) : '—'}</b></div><div><span class="muted">${t('Goal', '目標')}</span><b>${goalW ? kg(goalW) : '—'}</b></div>
         <div><span class="muted">${t('Change', '變化')}</span><b>${weights.length > 1 ? `${latest - first > 0 ? '+' : ''}${+(latest - first).toFixed(1)} kg` : '—'}</b></div></div>
-      ${lineChart(weights.map(w => ({ v: +w.weight_kg, label: fmtDay(w.logged_on) })), { fmt: kg, goal: goalW, label: t('Body weight', '體重') })}
+      ${lineChart(wPts, { fmt: kg, goal: goalW, label: t('Body weight', '體重'), trend: true })}
+      ${(() => { const f = fitLine(wPts); return f ? `<p class="muted small">${trendText(f, v => `${(+v).toFixed(1)} kg`)}</p>` : ''; })()}
       ${adv ? `<p class="advice ${adv.state}">${esc(t(adv.en, adv.zh))}</p>` : ''}
       <form id="wlog" class="inline"><input id="w" inputmode="decimal" placeholder="${t('Today’s weight (kg)', '今日體重（kg）')}" aria-label="${t('Today’s weight in kg', '今日體重 kg')}"><button>${t('Log', '記錄')}</button></form></section>
     <section class="card"><div class="card-head"><h3>${t('Measurements', '身體尺寸')}</h3><span class="muted small">${t('Once a month is plenty', '每月量一次就夠')}</span></div>
       <div class="chips scroll">${Object.keys(PARTS).map(p => `<button data-part="${p}" class="${p === part ? 'on' : ''}" aria-pressed="${p === part}">${partName(p)}</button>`).join('')}</div>
-      ${lineChart(list.map(x => ({ v: +x.cm, label: fmtDay(x.logged_on) })), { fmt: v => `${v} cm`, label: partName(part) }) || `<p class="muted">${last ? t(`${+last.cm} cm on ${fmtDay(last.logged_on)}. One more and you’ll see a line.`, `${fmtDay(last.logged_on)} 係 ${+last.cm} cm。再量多一次就有圖。`) : t('Not measured yet.', '未量過。')}</p>`}
+      ${lineChart(list.map(x => ({ v: +x.cm, label: fmtDay(x.logged_on), day: x.logged_on })), { fmt: v => `${v} cm`, label: partName(part), trend: true }) || `<p class="muted">${last ? t(`${+last.cm} cm on ${fmtDay(last.logged_on)}. One more and you’ll see a line.`, `${fmtDay(last.logged_on)} 係 ${+last.cm} cm。再量多一次就有圖。`) : t('Not measured yet.', '未量過。')}</p>`}
       <form id="mlog" class="inline"><input id="cm" inputmode="decimal" placeholder="${esc(t(`${partName(part)} (cm)`, `${partName(part)}（cm）`))}" aria-label="${esc(partName(part))} cm"><button>${t('Log', '記錄')}</button></form></section>
     <section class="card"><div class="card-head"><h3>${t('Progress photos', '進度相')}</h3>${photos.length ? `<span class="muted small">${t(`${photos.length} photo${photos.length === 1 ? '' : 's'}`, `${photos.length} 張`)}</span>` : ''}</div>
       ${photos.length ? `<p class="muted small">${t('First and latest, side by side', '最早同最新擺埋一齊')}</p><div class="pps">${pic(firstP)}${pic(lastP)}</div>${photos.length > 2 ? `<details class="fold-in" id="ppAll"><summary>${t('All photos', '全部相')}</summary><div class="pp-list"></div></details>` : ''}`

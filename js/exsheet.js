@@ -9,9 +9,10 @@ import { addCustomSheet, renameCustom, deleteCustom, requestSheet, setCustomKind
 import { t, getLang, fmtDay } from './i18n.js';
 import { exName, kg, spark, bySession, prOf, setsText } from './tracker.js';
 import { cleanPlan, dayName, findItem } from './plan.js';
-import { nextLoad, holdNext } from './coach.js';
+import { suggest, holdNext } from './coach.js';
+import { ruleSheet, ruleName, canRule } from './progression.js';
 import { trendOf, volumeOf } from './trend.js';
-import { lineChart, wireCharts } from './chart.js';
+import { lineChart, wireCharts, fitLine, trendText } from './chart.js';
 import { esc, showError, toast, render } from './ui.js';
 
 const e1rm = (w, r) => (r <= 1 ? w : w * (1 + r / 30));   // Epley, as FitTrack
@@ -37,7 +38,9 @@ export async function openExercise(user, id, tab = 'how', who = user.id) {
   document.addEventListener('keydown', esc_);
 
   const mine = who === user.id;
-  const [rows, plan] = await Promise.all([api.liftHistory(who), mine ? api.getPlan(user.id) : null]);
+  const [rows, plan, weights] = await Promise.all([api.liftHistory(who), mine ? api.getPlan(user.id) : null, mine ? api.weights(user.id).catch(() => []) : []]);
+  // your body weight on a day: the last weigh-in up to then (or the first one ever)
+  const bwOn = d => { const w = weights.filter(x => x.logged_on <= d).at(-1) || weights[0]; return w ? +w.weight_kg : null; };
   const sessions = (bySession(rows)[id] || []);
   let planObj = cleanPlan(plan || {});
 
@@ -56,6 +59,7 @@ export async function openExercise(user, id, tab = 'how', who = user.id) {
     wireCharts(box);
     box.querySelectorAll('[data-met]').forEach(b => b.onclick = () => { metric = b.dataset.met; draw(); });
     box.querySelectorAll('[data-rng]').forEach(b => b.onclick = () => { range = +b.dataset.rng; draw(); });
+    box.querySelector('#ruleBtn')?.addEventListener('click', () => { const it = findItem(planObj, id); ruleSheet(user, id, exName(id), planObj, it ? [it.lo || it.reps, it.reps] : [], () => { if (box) draw(); }); });
     box.querySelector('#histAll')?.addEventListener('click', () => { allHist = true; draw(); });
     box.querySelectorAll('[data-plan]').forEach(b => b.onclick = async () => {
       const day = planObj.days.find(x => x.id === b.dataset.plan); if (!day) return;
@@ -103,24 +107,28 @@ export async function openExercise(user, id, tab = 'how', who = user.id) {
       ...(weighted && !timed ? { e1: [t('Est. 1RM', '估算 1RM'), s => Math.round(Math.max(0, ...real(s).map(x => e1rm(x.kg, x.reps))) * 10) / 10, kg] } : {}),
       ...(weighted ? { top: [t('Heaviest set', '最重一組'), s => Math.max(0, ...real(s).map(x => x.kg)), kg] } : {}),
       ...(weighted && !timed ? { vol: [t('Volume', '總容量'), s => Math.round(volumeOf(id, s.sets)), v => `${v.toLocaleString()} kg`] } : {}),
+      ...(weighted && !timed && weights.length ? { rel: [t('× body weight', '相對體重'), s => Math.round(Math.max(0, ...real(s).map(x => e1rm(x.kg, x.reps))) / bwOn(s.date) * 100) / 100, v => `${(+v).toFixed(2)}×`] } : {}),
       ...(!weighted || timed ? { reps: [timed ? t('Longest hold', '最長') : t('Most reps', '最多次數'), s => Math.max(0, ...real(s).map(x => x.reps)), v => (timed ? `${v}s` : t(`${v} reps`, `${v} 次`))],
         sum: [timed ? t('Total time', '總時間') : t('Total reps', '總次數'), s => real(s).reduce((a, x) => a + x.reps, 0), v => (timed ? `${v}s` : t(`${v} reps`, `${v} 次`))] } : {})
     };
     const mk = M[metric] ? metric : Object.keys(M)[0], [mName, mOf, mFmt] = M[mk];
     const from = range ? new Date(Date.now() - range * 864e5).toISOString().slice(0, 10) : '', list = sessions.filter(s => s.date >= from && real(s).length), vals = list.map(mOf);
-    const gain = vals.length > 1 ? +(vals.at(-1) - vals[0]).toFixed(1) : null;
     // the same next step the Log page suggests
     const it = mine ? findItem(planObj, id) : null, today = api.ukToday(), lo = it ? it.lo || it.reps : null, hi = it ? it.reps : null;
-    const nx = !mine ? null : timed ? holdNext(id, sessions, today, lo, hi, !!it) : nextLoad(id, sessions, today, lo, hi);
+    const nx = !mine ? null : timed ? holdNext(id, sessions, today, lo, hi, !!it) : suggest(id, sessions, today, { lo, hi, sets: it?.sets, rule: planObj.rules?.[id], easy: planObj.easy });
+    // your best weight for at least this many reps
+    const byReps = weighted && !timed ? [1, 3, 5, 8, 10, 12].map(n => { let b = null; for (const s of sessions) for (const x of s.sets) if (x.reps >= n && x.kg > 0 && x.kg > (b?.kg || 0)) b = { n, kg: x.kg, date: s.date }; return b; }).filter(Boolean) : [];
     return `<section class="card"><div class="stats">
         ${timed || !weighted ? `<div><span class="muted">${timed ? t('Longest hold', '最長') : t('Most reps', '最多次數')}</span><b>${most}${timed ? 's' : ''}</b></div>` : `<div><span class="muted">${t('Est. 1RM', '估算 1RM')}</span><b>${kg(Math.round(best1 * 10) / 10)}</b><span class="muted small">${t('best', '最好')}</span></div>`}
         <div><span class="muted">PR</span><b>${pr.kg ? kg(pr.kg) : '—'}</b><span class="muted small">${pr.kg && pr.date ? esc(fmtDay(pr.date)) : ''}</span></div>
         <div><span class="muted">${t('Sessions', '次數')}</span><b>${sessions.length}</b><span class="trend ${tr.state}">${tr.label}</span></div></div></section>
       <section class="card"><div class="chips scroll">${Object.entries(M).map(([k, x]) => `<button data-met="${k}" class="${k === mk ? 'on' : ''}" aria-pressed="${k === mk}">${x[0]}</button>`).join('')}</div>
-        ${lineChart(list.map((s, i) => ({ v: vals[i], label: fmtDay(s.date), sub: setsText(s.sets, id) })), { fmt: mFmt, label: mName }) || `<p class="muted small">${list.length ? t('One session so far. Two and you’ll see a line.', '暫時得一次，做多一次就有圖。') : t('Nothing in this period.', '呢段時間冇記錄。')}</p>`}
-        ${gain != null ? `<p class="small ${gain > 0 ? 'trend up' : 'muted'}">${gain > 0 ? '+' : ''}${mFmt(gain)} ${range ? t(`in ${range === 90 ? '3 months' : '1 year'}`, `（${range === 90 ? '3 個月' : '1 年'}）`) : t('since you started', '（由開始計）')}</p>` : ''}
-        <div class="seg three">${[[90, t('3 months', '3 個月')], [365, t('1 year', '1 年')], [0, t('All', '全部')]].map(([n, l]) => `<button data-rng="${n}" class="${range === n ? 'on' : ''}" aria-pressed="${range === n}">${l}</button>`).join('')}</div></section>
-      ${nx ? `<section class="card"><h3>${t('Next time', '下次點做')}</h3><p><b>${nx.kg ? kg(nx.kg) + ' × ' : ''}${nx.reps}${timed ? 's' : ''}</b> ${esc(t(nx.en, nx.zh))}</p></section>` : ''}
+        ${lineChart(list.map((s, i) => ({ v: vals[i], label: fmtDay(s.date), sub: setsText(s.sets, id), day: s.date })), { fmt: mFmt, label: mName, trend: true }) || `<p class="muted small">${list.length ? t('One session so far. Two and you’ll see a line.', '暫時得一次，做多一次就有圖。') : t('Nothing in this period.', '呢段時間冇記錄。')}</p>`}
+        ${(() => { const f = fitLine(list.map((s, i) => ({ v: vals[i], day: s.date }))), r = v => mFmt(mk === 'rel' ? Math.round(v * 100) / 100 : mk === 'vol' ? Math.round(v) : Math.round(v * 10) / 10); return f ? `<p class="small trend ${f.flat ? 'flat' : f.month > 0 ? 'up' : 'down'}">${trendText(f, r)}</p>` : ''; })()}
+        <div class="seg four">${[[30, t('1 month', '1 個月')], [90, t('3 months', '3 個月')], [365, t('1 year', '1 年')], [0, t('All', '全部')]].map(([n, l]) => `<button data-rng="${n}" class="${range === n ? 'on' : ''}" aria-pressed="${range === n}">${l}</button>`).join('')}</div></section>
+      ${nx || (mine && canRule(id)) ? `<section class="card"><div class="card-head"><h3>${t('Next time', '下次點做')}</h3>${mine && canRule(id) ? `<button class="link-btn" id="ruleBtn">${ruleName(planObj.rules?.[id])} ›</button>` : ''}</div>
+        <p>${nx ? `<b>${nx.kg ? kg(nx.kg) + ' × ' : ''}${nx.reps}${timed ? 's' : ''}${nx.sets ? t(` · ${nx.sets} sets`, ` · ${nx.sets} 組`) : ''}</b> ${esc(t(nx.en, nx.zh))}` : t('No suggestions for this one. You choose.', '呢個動作冇建議，你自己揀。')}</p></section>` : ''}
+      ${byReps.length ? `<section class="card"><h3>${t('Best weight by reps', '各次數最佳重量')}</h3><div class="reps-pr">${byReps.map(b => `<div><span class="muted small">${t(`${b.n}+ reps`, `${b.n} 次以上`)}</span><b>${kg(b.kg)}</b><span class="muted small">${esc(fmtDay(b.date))}</span></div>`).join('')}</div></section>` : ''}
       ${mine ? planHtml() : ''}`;
   }
   function histHtml() {

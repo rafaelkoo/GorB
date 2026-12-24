@@ -3,6 +3,7 @@
 // otherwise the next one after the day you trained last (a rotation).
 // Stored as { v: 2, days: [{ id, name, on: ['Mon'], items: [{ id, sets, reps, lo? }] }] }.
 // Old FitTrack-style plans ({ Mon: [...], Tue: [...] }) turn into one day per weekday.
+import { progressionCardHtml, wireProgressionCard } from './progression.js';
 import * as api from './supa.js';
 import { EX, CATS, WD, DEFAULT_PLAN, isClimb } from './exercises.js';
 import { t } from './i18n.js';
@@ -31,6 +32,20 @@ const cleanItem = e => {
 const cleanItems = list => (Array.isArray(list) ? list : []).filter(e => e && EX[e.id]).map(cleanItem).map((e, i, all) => { if (e.ss && (i === all.length - 1 || all[i - 1]?.ss)) delete e.ss; return e; });
 const newId = days => { let i = days.length + 1; while (days.some(d => d.id === 'd' + i)) i++; return 'd' + i; };
 
+// progression settings kept with the plan: rules per exercise and easy weeks (progression.js)
+function cleanRules(p) {
+  const out = {}, rules = {}, int = (v, a, b) => (Number.isInteger(+v) && +v >= a && +v <= b ? +v : null);
+  for (const [id, r] of Object.entries(p?.rules || {}).slice(0, 200)) {
+    if (!r || !/^[\w-]{1,40}$/.test(id) || !['auto', 'linear', 'volume', 'amrap', 'manual'].includes(r.k)) continue;
+    const lo = int(r.lo, 1, 49), hi = int(r.hi, 2, 50), fails = int(r.fails, 1, 4);
+    rules[id] = { k: r.k, ...(lo && hi > lo ? { lo, hi } : {}), ...(+r.step > 0 && +r.step <= 20 ? { step: +r.step } : {}), ...(fails ? { fails } : {}) };
+  }
+  if (Object.keys(rules).length) out.rules = rules;
+  const day = d => /^\d{4}-\d\d-\d\d$/.test(d);
+  if (int(p?.easy?.every, 2, 12) && day(p.easy.since)) { const skip = (Array.isArray(p.easy.skip) ? p.easy.skip : []).filter(day).slice(-20); out.easy = { every: +p.easy.every, since: p.easy.since, ...(skip.length ? { skip } : {}) }; }
+  return out;
+}
+
 // always returns { v: 2, days: [...] }
 export function cleanPlan(p) {
   const days = [];
@@ -47,7 +62,7 @@ export function cleanPlan(p) {
   const taken = new Set();
   for (const d of days) d.on = d.on.filter(w => !taken.has(w) && taken.add(w));
   // free: no fixed plan, the Log page always opens on a free workout
-  return p?.free ? { v: 2, days, free: true } : { v: 2, days };
+  return { v: 2, days, ...(p?.free ? { free: true } : {}), ...(p?.fill ? { fill: true } : {}), ...cleanRules(p) };
 }
 
 // most common body part in a list of exercises, as in FitTrack
@@ -141,6 +156,7 @@ export async function planScreen(user, dayId) {
           <b>${esc(dayName(d))}</b><small>${d.on.length ? d.on.map(dayShort).join(' ') : t(`${d.items.length} exercises`, `${d.items.length} 個動作`)}</small></button>`).join('')}
         ${plan.days.length < MAX_DAYS ? `<button id="newday" class="ghost">+ ${t('New day', '新增')}</button>` : ''}</div>
       ${cur ? dayHtml(cur) : ''}
+      ${plan.days.length ? progressionCardHtml(plan) : ''}
       ${guideHtml()}
       <section class="card">
         <label class="switch"><input type="checkbox" id="share" ${profile.share_plan ? 'checked' : ''}>
@@ -161,6 +177,7 @@ export async function planScreen(user, dayId) {
     el.querySelector('#share').onchange = async e => {
       try { await api.updateProfile(user.id, { share_plan: e.target.checked }); profile.share_plan = e.target.checked; } catch (err) { showError(err); }
     };
+    if (plan.days.length) wireProgressionCard(el, plan, save, () => { const y = scrollY; draw(); scrollTo(0, y); }, api.ukWeekStart());
     if (!cur) return;
 
     const name = el.querySelector('#dname');
