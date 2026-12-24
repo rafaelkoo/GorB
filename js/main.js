@@ -1,5 +1,5 @@
 // Boot + hash router.
-// Routes: #/all  #/g/<group>  #/h/<group> (history)  #/gym/<group>  #/checkin/<group>  #/join/<code>  #/log  #/p/<user|me>  #/r/<group>[/<measure>]  #/me
+// Routes: #/all  #/g/<group>  #/h/<group> (history)  #/gym/<group>  #/checkin/<group>  #/join/<code>  #/log  #/prog[/body]  #/game  #/p/<user>  #/r/<group>[/<measure>]  #/me
 import { configured, sb, currentUser, getProfile, updateProfile } from './supa.js';
 import * as ui from './ui.js';
 import { logScreen, progressScreen } from './tracker.js';
@@ -10,6 +10,9 @@ import { libraryScreen, closeExercise } from './exsheet.js';
 import { reviewScreen } from './review.js';
 import { stopGym } from './gym.js';
 import { historyScreen } from './history.js';
+import { progScreen } from './progress.js';
+import { gameScreen } from './game.js';
+import { gameOn, setGameState } from './gamestate.js';
 import { startPxSwap } from './pxswap.js';
 
 startPxSwap();   // game emoji → pixel icons
@@ -39,15 +42,16 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 const PENDING_JOIN = 'gob_pending_join';
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 
-// bottom tabs: Group (last group opened) · Log · Ranks · Me
+// bottom tabs: Group (last group opened) · Log · Progress · Me
+const GAME_PAGES = new Set(['game', 'tower', 'pets', 'shop', 'lair', 'dex', 'moves', 'battle']);
 function drawTabs(page) {
   const g = store.get('gob_last_group');
-  const on = { g: 'group', c: 'group', all: 'group', gs: 'group', preview: 'group', log: 'log', plan: 'log', lib: 'log', review: 'log', r: 'ranks', me: 'me', p: 'me', tower: 'me', battle: 'me', pets: 'me', shop: 'me', lair: 'me', dex: 'me', moves: 'me' }[page] || 'group';
+  const on = GAME_PAGES.has(page) ? 'me' : { log: 'log', plan: 'log', lib: 'log', prog: 'chart', review: 'chart', me: 'me' }[page] || 'group';
   const tab = (id, href, label) => `<a href="${href}" class="${on === id ? 'on' : ''}" ${on === id ? 'aria-current="page"' : ''}>${ICON[id](22)}<span>${label}</span></a>`;
   document.getElementById('tabs').innerHTML =
     tab('group', g ? `#/g/${g}` : '#/all', t('Group', 'Group')) +
     tab('log', '#/log', t('Log', '記錄')) +
-    tab('ranks', '#/r/all', t('Ranks', '排名')) +
+    tab('chart', '#/prog', t('Progress', '進度')) +
     tab('me', '#/me', t('Me', '我'));
   chatDot();
 }
@@ -92,18 +96,22 @@ async function route() {
   const pending = store.get(PENDING_JOIN);
   if (pending) { localStorage.removeItem(PENDING_JOIN); return joinPreview(user, pending); }
 
+  setGameState(profile.game_on);
   await loadCustom(user);
   drawTabs(page);
   if (page === 'g' && arg) { store.set('gob_last_group', arg); return ui.group(user, arg); }
   if (page === 'c' && arg) { store.set('gob_last_group', arg); return chatScreen(user, arg); }
   if (page === 'checkin' && arg) return ui.checkin(user, arg);
   if (page === 'log') return logScreen(user);
+  if (page === 'prog' || (page === 'p' && (arg === 'me' || arg === user.id))) return progScreen(user, page === 'prog' ? arg : null);
   if (page === 'p' && arg) return progressScreen(user, arg);
   if (page === 'r' && arg) return ranksScreen(user, arg, arg2);
   if (page === 'h' && arg) return historyScreen(user, arg);
   if (page === 'me') return meScreen(user);
   if (page === 'preview' && arg) return joinPreview(user, decodeURIComponent(arg));
   if (page === 'gs' && arg) return groupSettings(user, arg);
+  if (GAME_PAGES.has(page) && !gameOn()) { location.replace('#/me'); return; }
+  if (page === 'game') return gameScreen(user, arg);
   if (page === 'tower') return towerScreen(user);
   if (page === 'pets') return petsScreen(user);
   if (page === 'shop') return shopScreen(user);

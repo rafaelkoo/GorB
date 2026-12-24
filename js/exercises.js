@@ -1,3 +1,4 @@
+import { MORE, MORE_TIMED } from './moreex.js';
 // Exercise library, same ids as FitTrack (generated from FitTrack js/data.js). Cardio left out for now.
 // [id, English name, Chinese name, category, equipment]
 export const CATS = {"chest":"Chest","back":"Back","legs":"Legs","shoulders":"Shoulders","arms":"Arms","core":"Core","other":"Other"};
@@ -83,7 +84,9 @@ export const EXERCISES = [["bench_press","Bench press","槓鈴臥推","chest","B
   ["hollow_hold","Hollow hold","空心撐","core","Bodyweight"],
   ["cable_woodchop","Cable woodchop","滑輪伐木","core","Cable"],
   ["landmine_rotation","Landmine rotation","地雷管旋轉","core","Barbell"]];
+for (const [id, zh, en, cat, equip, , , , , , , cardio] of MORE) if (!cardio) EXERCISES.push([id, en, zh, cat, equip]);
 export const EX = Object.fromEntries(EXERCISES.map(([id, en, zh, cat, equip]) => [id, { id, en, zh, cat, equip }]));
+for (const id of MORE_TIMED) EX[id].timed = true;
 // Bouldering: each "set" is one climb. weight_kg holds the V grade (V0 = 0 … V17 = 17)
 // and reps is 1 if you topped it, 0 if it was an attempt. No 3D demo.
 EXERCISES.push(['wall_climb', 'Bouldering', '抱石', 'other', 'Bodyweight']);

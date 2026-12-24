@@ -25,9 +25,10 @@ const cleanItem = e => {
   const reps = Math.min(50, Math.max(1, parseInt(e.reps) || 10));
   // lo = bottom of the rep range (FitTrack's range [lo, hi]); missing → a single number
   const lo = Math.min(reps, Math.max(1, parseInt(e.lo ?? (Array.isArray(e.range) ? e.range[0] : reps)) || reps));
-  return { id: e.id, sets: Math.min(10, Math.max(1, parseInt(e.sets) || 3)), reps, ...(lo < reps ? { lo } : {}) };
+  return { id: e.id, sets: Math.min(10, Math.max(1, parseInt(e.sets) || 3)), reps, ...(lo < reps ? { lo } : {}), ...(e.ss ? { ss: true } : {}) };
 };
-const cleanItems = list => (Array.isArray(list) ? list : []).filter(e => e && EX[e.id]).map(cleanItem);
+// ss: a superset with the next exercise in the list, so the last one can't have it and three can't chain
+const cleanItems = list => (Array.isArray(list) ? list : []).filter(e => e && EX[e.id]).map(cleanItem).map((e, i, all) => { if (e.ss && (i === all.length - 1 || all[i - 1]?.ss)) delete e.ss; return e; });
 const newId = days => { let i = days.length + 1; while (days.some(d => d.id === 'd' + i)) i++; return 'd' + i; };
 
 // always returns { v: 2, days: [...] }
@@ -175,6 +176,7 @@ export async function planScreen(user, dayId) {
         const list = cur.items, e = list[i], a = b.dataset.act;
         if (a === 'sets') e.sets = Math.min(10, Math.max(1, e.sets + +b.dataset.v));
         if (a === 'reps') { e.reps = Math.min(50, Math.max(1, e.reps + +b.dataset.v)); if (e.lo) { e.lo = Math.min(e.lo + +b.dataset.v, e.reps); if (e.lo < 1 || e.lo >= e.reps) delete e.lo; } }
+        if (a === 'up' || a === 'down' || a === 'del') [i - 2, i - 1, i, i + 1].forEach(k => { if (list[k]) delete list[k].ss; });   // moving things breaks a superset up
         if (a === 'up' && i > 0) [list[i - 1], list[i]] = [list[i], list[i - 1]];
         if (a === 'down' && i < list.length - 1) [list[i + 1], list[i]] = [list[i], list[i + 1]];
         if (a === 'del') list.splice(i, 1);

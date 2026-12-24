@@ -89,7 +89,7 @@ export function movesCardHtml(compact = false) {
 }
 // all your moves on a page of their own
 export async function movesScreen(user) {
-  const el = render(`<header class="page-head"><div><h2>⚔️ ${t('Moves', '招式')}</h2></div><a class="link" href="#/me">‹ ${t('Me', '我')}</a></header>${movesCardHtml()}`);
+  const el = render(`<header class="page-head"><div><h2>⚔️ ${t('Moves', '招式')}</h2></div><a class="link" href="#/game">‹ ${t('Game', '遊戲')}</a></header>${movesCardHtml()}`);
   mountMoves(el, user);
 }
 
@@ -172,7 +172,7 @@ export async function mountMoves(el, user, compact = false) {
 
 // ---------------- Gym Tower ----------------
 export async function towerScreen() {
-  const el = render(`<header class="page-head"><div><h2>🗼 ${t('Gym Tower', 'Gym 塔')}</h2></div><a class="link" href="#/me">‹ ${t('Me', '我')}</a></header>
+  const el = render(`<header class="page-head"><div><h2>🗼 ${t('Gym Tower', 'Gym 塔')}</h2></div><a class="link" href="#/game">‹ ${t('Game', '遊戲')}</a></header>
     ${advNav('tower')}<div id="xmasSlot"></div><div id="twBody"><p class="muted">${t('Loading…', '載入緊…')}</p></div>`);
   wireAdvNav(el);
   mountXmas(el.querySelector('#xmasSlot'), true);
@@ -254,9 +254,9 @@ export async function battleScreen(user, id) {
   let bt = await api.getBattle(id);
   if (!bt) { render(`<p class="muted">${t('That battle isn’t here.', '搵唔到呢場對戰。')}</p>`); return; }
   const me = bt.a === user.id ? 'a' : 'b', th = me === 'a' ? 'b' : 'a';
-  if (bt.status === 'pending') { location.hash = bt.group_id ? `#/g/${bt.group_id}` : '#/me'; return; }
+  if (bt.status === 'pending') { location.hash = '#/game'; return; }
   const snap = bt.snap;
-  const back = bt.kind === 'tower' ? '#/tower' : bt.kind === 'lair' ? (bt.pay === 'xmas' ? '#/' : '#/lair') : bt.kind === 'test' ? '#/pets' : bt.group_id ? `#/g/${bt.group_id}` : '#/me';
+  const back = bt.kind === 'tower' ? '#/tower' : bt.kind === 'lair' ? (bt.pay === 'xmas' ? '#/game' : '#/lair') : bt.kind === 'test' ? '#/pets' : '#/game';
   const el = render(`
     <section class="bt-screen">
       <div class="bt-stage">

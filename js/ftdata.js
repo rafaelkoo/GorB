@@ -1,6 +1,7 @@
 // Static data. Exercise ids, goal ids and plan shape are identical to the
 // first FitTrack version so saved data keeps working.
 
+import { MORE } from './moreex.js';
 export const LEVEL_XP = 500;
 export const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -55,7 +56,7 @@ export const MUSCLES = {
 };
 
 const LV = { B: 'Beginner', I: 'Intermediate', A: 'Advanced' };
-const EQ_ZH = { Barbell: '槓鈴', Dumbbell: '啞鈴', Machine: '器械', Cable: '滑輪', Bodyweight: '自身體重', Other: '其他' };
+const EQ_ZH = { Kettlebell: '壺鈴', Band: '彈力帶', Barbell: '槓鈴', Dumbbell: '啞鈴', Machine: '器械', Cable: '滑輪', Bodyweight: '自身體重', Other: '其他' };
 export const equipZh = e => EQ_ZH[e] || e;
 
 // [id, zh, en, cat, equip, level, muscles, zh description, en description, move, approx?, cardio?]
@@ -157,7 +158,7 @@ const RAW = [
 ];
 
 export const EX = {};
-const EX_LIST = RAW.map(r => {
+const EX_LIST = [...RAW, ...MORE].map(r => {
   const [id, zh, en, cat, equip, lv, muscles, dZh, dEn, move, approx, cardio] = r;
   const e = { id, zh, en, cat, equip, level: LV[lv], muscles, dZh, dEn, move, approx: !!approx, isCardio: !!cardio };
   EX[id] = e; return e;

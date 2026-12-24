@@ -7,8 +7,11 @@ import { MOVES } from './moves.js';
 import { EXERCISES, CATS, EX as LIB, CUSTOM_CARDIO, searchText, isClimb, vGrade } from './exercises.js';
 import { addCustomSheet, renameCustom, deleteCustom, requestSheet, setCustomKind, setCustomCat } from './custom.js';
 import { t, getLang, fmtDay } from './i18n.js';
-import { exName, kg, spark, bySession, prOf } from './tracker.js';
-import { cleanPlan, dayName } from './plan.js';
+import { exName, kg, spark, bySession, prOf, setsText } from './tracker.js';
+import { cleanPlan, dayName, findItem } from './plan.js';
+import { nextLoad, holdNext } from './coach.js';
+import { trendOf, volumeOf } from './trend.js';
+import { lineChart, wireCharts } from './chart.js';
 import { esc, showError, toast, render } from './ui.js';
 
 const e1rm = (w, r) => (r <= 1 ? w : w * (1 + r / 30));   // Epley, as FitTrack
@@ -25,6 +28,7 @@ export async function openExercise(user, id, tab = 'how', who = user.id) {
   const climb = isClimb(id), own = LIB[id]?.custom || climb ? LIB[id] : null;
   const ex = FT[id] || (own && { en: own.en, zh: own.zh, equip: 'Other', muscles: [], move: null }); if (!ex) return;
   if (own && tab === 'how') tab = 'prog';
+  let metric = null, range = 0, allHist = false;
   closeExercise();
   box = document.createElement('div');
   box.className = 'sheet exsheet'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', exName(id));
@@ -48,7 +52,11 @@ export async function openExercise(user, id, tab = 'how', who = user.id) {
     </div>`;
     box.querySelector('#close').onclick = closeExercise;
     box.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; draw(); });
-    if (tab === 'how') mount();
+    if (tab === 'how' && ex.move) mount();
+    wireCharts(box);
+    box.querySelectorAll('[data-met]').forEach(b => b.onclick = () => { metric = b.dataset.met; draw(); });
+    box.querySelectorAll('[data-rng]').forEach(b => b.onclick = () => { range = +b.dataset.rng; draw(); });
+    box.querySelector('#histAll')?.addEventListener('click', () => { allHist = true; draw(); });
     box.querySelectorAll('[data-plan]').forEach(b => b.onclick = async () => {
       const day = planObj.days.find(x => x.id === b.dataset.plan); if (!day) return;
       const list = day.items, at = list.findIndex(e => e.id === id), nm = dayName(day);
@@ -61,7 +69,8 @@ export async function openExercise(user, id, tab = 'how', who = user.id) {
   function howHtml() {
     const mv = MOVES[ex.move] || {}, ph = mv.phases || [];
     const prim = ex.muscles.slice(0, 1).map(m => t(m, muscleZh(m))), sec = ex.muscles.slice(1).map(m => t(m, muscleZh(m)));
-    return `<div class="stage"><div class="cv" id="cv"></div><p class="cv-load" id="cvLoad">${t('Loading 3D model…', '載入 3D 模型…')}</p>
+    // no 3D demo for this one: the key points still explain it
+    return `${!ex.move ? '' : `<div class="stage"><div class="cv" id="cv"></div><p class="cv-load" id="cvLoad">${t('Loading 3D model…', '載入 3D 模型…')}</p>
         <div class="stage-top"><span class="pill on" id="phName">${esc(ph[0] ? t(ph[0].en, ph[0].zh) : '')}</span><span class="pill">${t('Drag to rotate', '拖動旋轉')}</span></div>
         <div class="stage-bad" id="badTag" hidden><span class="pill bad">${t('Red = wrong form', '紅色 = 錯誤動作')}</span></div></div>
       <div class="ctrls"><button class="icon-btn" id="play" aria-label="${t('Pause', '暫停')}">❚❚</button>
@@ -70,7 +79,7 @@ export async function openExercise(user, id, tab = 'how', who = user.id) {
         <div class="seg" role="group" aria-label="${t('View', '角度')}">${[['side', t('Side', '側面')], ['front', t('Front', '正面')], ['q', '3/4']].map(([v, l]) => `<button data-view="${v}" class="${(mv.cam?.view || 'q') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
         <div class="seg" role="group" aria-label="${t('Speed', '速度')}"><button data-speed="0.5">0.5×</button><button data-speed="1" class="on">1×</button></div></div>
       <label class="switch"><input type="checkbox" id="slow" checked><span>${t('Slow down at key moments', '重點位置自動慢鏡')}</span></label>
-      <div class="cue" aria-live="polite"><b id="cueN">1</b><p id="cueT"><strong>${esc(ph[0] ? t(ph[0].en, ph[0].zh) : '')}</strong> ${esc(ph[0] ? t(ph[0].cen, ph[0].czh) : '')}</p></div>
+      <div class="cue" aria-live="polite"><b id="cueN">1</b><p id="cueT"><strong>${esc(ph[0] ? t(ph[0].en, ph[0].zh) : '')}</strong> ${esc(ph[0] ? t(ph[0].cen, ph[0].czh) : '')}</p></div>`}
       ${ex.approx ? `<p class="muted small">${t('The demo shows a representative movement.', '示範用咗代表性嘅動作。')}</p>` : ''}
       <section class="card"><h3>${t('Key points', '要點')}</h3><p>${esc(t(ex.dEn, ex.dZh))}</p>
         <p class="muted small">${t('Primary', '主要')}: ${esc(prim.join(', '))}${sec.length ? ` · ${t('Secondary', '次要')}: ${esc(sec.join(', '))}` : ''}</p></section>
@@ -86,20 +95,32 @@ export async function openExercise(user, id, tab = 'how', who = user.id) {
   function progHtml() {
     if (!sessions.length) return `<section class="card empty"><p class="muted">${t('Save a workout with this exercise to see your trend here.', '儲存一次有呢個動作嘅訓練，就會見到走勢。')}</p></section>${mine ? planHtml() : ''}`;
     if (climb) return climbProg();
-    const pr = prOf(sessions);
-    const timed = LIB[id]?.timed;
-    const best1 = Math.max(...sessions.flatMap(s => s.sets.filter(x => x.reps >= 1).map(x => e1rm(x.kg, x.reps))));
-    const longest = Math.max(0, ...sessions.flatMap(s => s.sets.map(x => x.reps || 0)));
-    const heavy = sessions.map(s => Math.max(0, ...s.sets.filter(x => x.reps >= 1).map(x => x.kg)));
-    const vol = sessions.map(s => s.sets.reduce((a, x) => a + (timed ? x.reps : x.kg * x.reps), 0));
+    const pr = prOf(sessions), timed = LIB[id]?.timed, real = s => s.sets.filter(x => x.reps >= 1);
+    const weighted = sessions.some(s => s.sets.some(x => x.kg > 0)), tr = trendOf(id, sessions);
+    const best1 = Math.max(0, ...sessions.flatMap(s => real(s).map(x => e1rm(x.kg, x.reps)))), most = Math.max(0, ...sessions.flatMap(s => real(s).map(x => x.reps)));
+    // what the chart can show: weights get est. 1RM, heaviest and volume; bodyweight reps; holds seconds
+    const M = {
+      ...(weighted && !timed ? { e1: [t('Est. 1RM', '估算 1RM'), s => Math.round(Math.max(0, ...real(s).map(x => e1rm(x.kg, x.reps))) * 10) / 10, kg] } : {}),
+      ...(weighted ? { top: [t('Heaviest set', '最重一組'), s => Math.max(0, ...real(s).map(x => x.kg)), kg] } : {}),
+      ...(weighted && !timed ? { vol: [t('Volume', '總容量'), s => Math.round(volumeOf(id, s.sets)), v => `${v.toLocaleString()} kg`] } : {}),
+      ...(!weighted || timed ? { reps: [timed ? t('Longest hold', '最長') : t('Most reps', '最多次數'), s => Math.max(0, ...real(s).map(x => x.reps)), v => (timed ? `${v}s` : t(`${v} reps`, `${v} 次`))],
+        sum: [timed ? t('Total time', '總時間') : t('Total reps', '總次數'), s => real(s).reduce((a, x) => a + x.reps, 0), v => (timed ? `${v}s` : t(`${v} reps`, `${v} 次`))] } : {})
+    };
+    const mk = M[metric] ? metric : Object.keys(M)[0], [mName, mOf, mFmt] = M[mk];
+    const from = range ? new Date(Date.now() - range * 864e5).toISOString().slice(0, 10) : '', list = sessions.filter(s => s.date >= from && real(s).length), vals = list.map(mOf);
+    const gain = vals.length > 1 ? +(vals.at(-1) - vals[0]).toFixed(1) : null;
+    // the same next step the Log page suggests
+    const it = mine ? findItem(planObj, id) : null, today = api.ukToday(), lo = it ? it.lo || it.reps : null, hi = it ? it.reps : null;
+    const nx = !mine ? null : timed ? holdNext(id, sessions, today, lo, hi, !!it) : nextLoad(id, sessions, today, lo, hi);
     return `<section class="card"><div class="stats">
-        <div><span class="muted">PR</span><b>${kg(pr.kg)}</b><span class="muted small">${pr.date ? esc(fmtDay(pr.date)) : ''}</span></div>
-        ${timed ? `<div><span class="muted">${t('Longest hold', '最長')}</span><b>${longest}s</b><span class="muted small">${t('any weight', '任何重量')}</span></div>`
-          : `<div><span class="muted">${t('Est. 1RM', '估算 1RM')}</span><b>${kg(Math.round(best1 * 10) / 10)}</b><span class="muted small">Epley</span></div>`}
-        <div><span class="muted">${t('Sessions', '次數')}</span><b>${sessions.length}</b></div></div></section>
-      <section class="card"><h3>${t('Heaviest set', '最重一組')}</h3>${spark(heavy, t('Heaviest set per session', '每次最重一組')) || `<p class="muted small">${t('One session so far.', '暫時得一次。')}</p>`}</section>
-      <section class="card"><h3>${timed ? t('Time held per session', '每次總時間') : t('Session volume', '每次總容量')}</h3>${spark(vol, timed ? t('Seconds held per session', '每次撐咗幾多秒') : t('kg × reps per session', '每次 kg × 次數')) || `<p class="muted small">${t('One session so far.', '暫時得一次。')}</p>`}
-        <p class="muted small">${timed ? t(`Last: ${vol.at(-1)}s`, `上次：${vol.at(-1)} 秒`) : t(`Last: ${Math.round(vol.at(-1)).toLocaleString()} kg`, `上次：${Math.round(vol.at(-1)).toLocaleString()} kg`)}</p></section>
+        ${timed || !weighted ? `<div><span class="muted">${timed ? t('Longest hold', '最長') : t('Most reps', '最多次數')}</span><b>${most}${timed ? 's' : ''}</b></div>` : `<div><span class="muted">${t('Est. 1RM', '估算 1RM')}</span><b>${kg(Math.round(best1 * 10) / 10)}</b><span class="muted small">${t('best', '最好')}</span></div>`}
+        <div><span class="muted">PR</span><b>${pr.kg ? kg(pr.kg) : '—'}</b><span class="muted small">${pr.kg && pr.date ? esc(fmtDay(pr.date)) : ''}</span></div>
+        <div><span class="muted">${t('Sessions', '次數')}</span><b>${sessions.length}</b><span class="trend ${tr.state}">${tr.label}</span></div></div></section>
+      <section class="card"><div class="chips scroll">${Object.entries(M).map(([k, x]) => `<button data-met="${k}" class="${k === mk ? 'on' : ''}" aria-pressed="${k === mk}">${x[0]}</button>`).join('')}</div>
+        ${lineChart(list.map((s, i) => ({ v: vals[i], label: fmtDay(s.date), sub: setsText(s.sets, id) })), { fmt: mFmt, label: mName }) || `<p class="muted small">${list.length ? t('One session so far. Two and you’ll see a line.', '暫時得一次，做多一次就有圖。') : t('Nothing in this period.', '呢段時間冇記錄。')}</p>`}
+        ${gain != null ? `<p class="small ${gain > 0 ? 'trend up' : 'muted'}">${gain > 0 ? '+' : ''}${mFmt(gain)} ${range ? t(`in ${range === 90 ? '3 months' : '1 year'}`, `（${range === 90 ? '3 個月' : '1 年'}）`) : t('since you started', '（由開始計）')}</p>` : ''}
+        <div class="seg three">${[[90, t('3 months', '3 個月')], [365, t('1 year', '1 年')], [0, t('All', '全部')]].map(([n, l]) => `<button data-rng="${n}" class="${range === n ? 'on' : ''}" aria-pressed="${range === n}">${l}</button>`).join('')}</div></section>
+      ${nx ? `<section class="card"><h3>${t('Next time', '下次點做')}</h3><p><b>${nx.kg ? kg(nx.kg) + ' × ' : ''}${nx.reps}${timed ? 's' : ''}</b> ${esc(t(nx.en, nx.zh))}</p></section>` : ''}
       ${mine ? planHtml() : ''}`;
   }
   function histHtml() {
@@ -107,9 +128,11 @@ export async function openExercise(user, id, tab = 'how', who = user.id) {
     if (climb) return climbHist();
     let run = 0;
     const withPr = sessions.map(s => { const h = Math.max(0, ...s.sets.filter(x => x.reps >= 1).map(x => x.kg)); const isPr = h > run && run > 0; run = Math.max(run, h); return { ...s, isPr }; });
-    return withPr.reverse().map(s => `<section class="card"><div class="card-head"><h3>${esc(fmtDay(s.date))}</h3>${s.isPr ? '<span class="pill gold">🏆 PR</span>' : ''}</div>
-      <ol class="hist">${s.sets.map(x => LIB[id]?.timed ? `<li><span>${+x.kg} kg × ${x.reps}s</span></li>` : `<li><span>${+x.kg} kg × ${x.reps}</span><span class="muted small">1RM ${Math.round(e1rm(x.kg, x.reps))}</span></li>`).join('')}</ol>
-      ${LIB[id]?.timed ? `<p class="muted small">${t('Total', '總共')} ${s.sets.reduce((a, x) => a + x.reps, 0)}s</p>` : `<p class="muted small">${t('Volume', '總容量')} ${Math.round(s.sets.reduce((a, x) => a + x.kg * x.reps, 0)).toLocaleString()} kg</p>`}</section>`).join('');
+    const shown = withPr.reverse(), KIND = { fail: t('to failure', '力竭'), drop: t('drop set', '遞減') };
+    const extra = x => [KIND[x.kind], x.rir != null ? t(`${x.rir === 3 ? '3+' : x.rir} left`, `仲有 ${x.rir === 3 ? '3+' : x.rir} 下`) : ''].filter(Boolean).map(y => ` · ${y}`).join('');
+    return shown.slice(0, allHist ? undefined : 20).map(s => `<section class="card"><div class="card-head"><h3>${esc(fmtDay(s.date))}</h3>${s.isPr ? '<span class="pill gold">🏆 PR</span>' : ''}</div>
+      <ol class="hist">${s.sets.map(x => LIB[id]?.timed ? `<li><span>${+x.kg} kg × ${x.reps}s</span></li>` : `<li><span>${+x.kg} kg × ${x.reps}<small class="muted">${extra(x)}</small></span><span class="muted small">1RM ${Math.round(e1rm(x.kg, x.reps))}</span></li>`).join('')}</ol>
+      ${LIB[id]?.timed ? `<p class="muted small">${t('Total', '總共')} ${s.sets.reduce((a, x) => a + x.reps, 0)}s</p>` : `<p class="muted small">${t('Volume', '總容量')} ${Math.round(s.sets.reduce((a, x) => a + x.kg * x.reps, 0)).toLocaleString()} kg</p>`}</section>`).join('') + (shown.length > 20 && !allHist ? `<button class="ghost" id="histAll">${t(`Show all ${shown.length}`, `睇晒 ${shown.length} 次`)}</button>` : '');
   }
 
   // climbing: hardest grade topped, how many tops, per session
@@ -178,14 +201,15 @@ export async function openExercise(user, id, tab = 'how', who = user.id) {
 // Library: every exercise, search + body part, tap for the exercise page
 const CAT_ZH = { chest: '胸', back: '背', legs: '腿', shoulders: '肩', arms: '手臂', core: '核心', other: '其他' };
 export async function libraryScreen(user) {
-  let cat = '', q = '', reqs = [];
+  let cat = '', q = '', eq = '', reqs = [];
+  const EQS = ['Barbell', 'Dumbbell', 'Cable', 'Machine', 'Bodyweight', 'Kettlebell', 'Band'];
   const STATUS = { open: t('Waiting', '等緊'), added: t('Added', '已加入'), declined: t('Not adding', '唔加') };
   const loadReqs = async () => { try { reqs = await api.myRequests(); } catch { reqs = []; } };
   await loadReqs();
   const draw = () => {
-    const list = EXERCISES.filter(([id, en, zh, c]) => (!cat || c === cat) && (!q || searchText(id).includes(q)));
+    const list = EXERCISES.filter(([id, en, zh, c, e]) => (!cat || c === cat) && (!eq || e === eq) && (!q || searchText(id).includes(q)));
     const el = render(`
-      <header class="page-head"><div><h2>${t('Exercise library', '動作庫')}</h2><p class="muted">${t(`${EXERCISES.filter(([id]) => !LIB[id]?.custom && !LIB[id]?.climb).length} exercises with 3D demos`, `${EXERCISES.filter(([id]) => !LIB[id]?.custom && !LIB[id]?.climb).length} 個動作，全部有 3D 示範`)}</p></div>
+      <header class="page-head"><div><h2>${t('Exercise library', '動作庫')}</h2><p class="muted">${t(`${EXERCISES.filter(([id]) => !LIB[id]?.custom && !LIB[id]?.climb).length} exercises. Find yours by body part or equipment.`, `${EXERCISES.filter(([id]) => !LIB[id]?.custom && !LIB[id]?.climb).length} 個動作，可以按部位或者器材搵`)}</p></div>
         <a class="link" href="#/log">${t('Today', '今日')} ›</a></header>
       <section class="card own-ex"><div class="card-head"><h3>${t('Your own exercises', '自己加嘅動作')}</h3></div>
         ${mineList().length ? `<ul class="own-list">${mineList().map(x => `<li data-own="${x.id}">
@@ -203,11 +227,15 @@ export async function libraryScreen(user) {
             : `<p class="muted small">${t('Want it in the library with a 3D demo? Ask for it here.', '想佢喺動作庫有 3D 示範？喺度請求。')}</p>`}</div></section>
       <input id="q" placeholder="${t('Search, e.g. bench', '搜尋，例如 臥推')}" value="${esc(q)}" autocomplete="off" aria-label="${t('Search', '搜尋')}">
       <div class="chips scroll"><button data-c="" class="${cat ? '' : 'on'}">${t('All', '全部')}</button>${Object.keys(CATS).map(k => `<button data-c="${k}" class="${cat === k ? 'on' : ''}">${esc(t(CATS[k], CAT_ZH[k]))}</button>`).join('')}</div>
+      <div class="chips scroll"><button data-eq="" class="${eq ? '' : 'on'}">${t('Any equipment', '全部器材')}</button>${EQS.map(k => `<button data-eq="${k}" class="${eq === k ? 'on' : ''}">${esc(t(k, equipZh(k)))}</button>`).join('')}</div>
       <ul class="pick">${list.map(([id, , , c, equip]) => `<li><button data-id="${id}"><b>${esc(exName(id))}</b> <span class="muted">${esc(t(CATS[c], CAT_ZH[c]))} · ${LIB[id]?.custom ? esc(LIB[id].mine ? t('added by you', '你加嘅') : t('added by your group', 'Group 加嘅')) : esc(t(equip, equipZh(equip)))}</span></button></li>`).join('') || `<li class="muted">${t('No match', '搵唔到')}</li>`}</ul>
 `);
     const qi = el.querySelector('#q');
     qi.oninput = () => { q = qi.value.trim().toLowerCase(); const pos = qi.selectionStart; draw(); const n = document.getElementById('q'); n.focus(); n.setSelectionRange(pos, pos); };
-    el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { cat = b.dataset.c; draw(); });
+    // the chips are near the bottom of the page: redraw without jumping to the top
+    const redraw = () => { const y = scrollY, xs = [...document.querySelectorAll('.chips.scroll')].map(c => c.scrollLeft); draw(); document.querySelectorAll('.chips.scroll').forEach((c, i) => { c.scrollLeft = xs[i] || 0; }); scrollTo(0, y); };
+    el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { cat = b.dataset.c; redraw(); });
+    el.querySelectorAll('[data-eq]').forEach(b => b.onclick = () => { eq = b.dataset.eq; redraw(); });
     el.querySelectorAll('[data-id]').forEach(b => b.onclick = () => openExercise(user, b.dataset.id, 'how'));
     el.querySelector('#askex').onclick = async () => { if (await requestSheet({ name: q })) { await loadReqs(); draw(); toast(t('Request sent.', '請求已送出。')); } };
     el.querySelectorAll('[data-wd]').forEach(b => b.onclick = async () => { try { await api.withdrawRequest(b.dataset.wd); await loadReqs(); draw(); } catch (err) { showError(err); } });

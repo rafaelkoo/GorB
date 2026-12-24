@@ -4,12 +4,13 @@
 // - body weight: trend vs the pace the goal date needs, as a daily calorie figure
 // Left out from FitTrack: the "weekly strength plan" guard for isolation lifts (no strength plan here).
 import { EX } from './exercises.js';
+import { MORE_COMPOUND } from './moreex.js';
 
 export const e1rm = (w, r) => (r <= 1 ? w : w * (1 + r / 30));   // Epley
 const DAY = 864e5;
 const days = (a, b) => (new Date(b) - new Date(a)) / DAY;
 const roundTo = (v, step) => (step ? Math.round(v / step) * step : Math.round(v));
-const COMPOUND = new Set('squat deadlift sumo_deadlift rdl good_morning bench_press close_grip_bench decline_bench inc_db inc_mach db_press ohp arnold_press dip chest_dip pullup lat_pd vbar_pd sit_row db_row tbar_row chest_supported_row meadows_row cable_row_wide leg_press hack_squat goblet_squat lunge bulgarian step_up hip_thrust pushup'.split(' '));
+const COMPOUND = new Set('squat deadlift sumo_deadlift rdl good_morning bench_press close_grip_bench decline_bench inc_db inc_mach db_press ohp arnold_press dip chest_dip pullup lat_pd vbar_pd sit_row db_row tbar_row chest_supported_row meadows_row cable_row_wide leg_press hack_squat goblet_squat lunge bulgarian step_up hip_thrust pushup'.split(' ').concat(MORE_COMPOUND));
 export const isCompound = id => COMPOUND.has(id);
 
 // smallest sensible jump for this exercise
