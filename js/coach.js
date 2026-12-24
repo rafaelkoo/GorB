@@ -4,12 +4,13 @@
 // - body weight: trend vs the pace the goal date needs, as a daily calorie figure
 // Left out from FitTrack: the "weekly strength plan" guard for isolation lifts (no strength plan here).
 import { EX } from './exercises.js';
+import { MORE_COMPOUND } from './moreex.js';
 
 export const e1rm = (w, r) => (r <= 1 ? w : w * (1 + r / 30));   // Epley
 const DAY = 864e5;
 const days = (a, b) => (new Date(b) - new Date(a)) / DAY;
 const roundTo = (v, step) => (step ? Math.round(v / step) * step : Math.round(v));
-const COMPOUND = new Set('squat deadlift sumo_deadlift rdl good_morning bench_press close_grip_bench decline_bench inc_db inc_mach db_press ohp arnold_press dip chest_dip pullup lat_pd vbar_pd sit_row db_row tbar_row chest_supported_row meadows_row cable_row_wide leg_press hack_squat goblet_squat lunge bulgarian step_up hip_thrust pushup'.split(' '));
+const COMPOUND = new Set('squat deadlift sumo_deadlift rdl good_morning bench_press close_grip_bench decline_bench inc_db inc_mach db_press ohp arnold_press dip chest_dip pullup lat_pd vbar_pd sit_row db_row tbar_row chest_supported_row meadows_row cable_row_wide leg_press hack_squat goblet_squat lunge bulgarian step_up hip_thrust pushup'.split(' ').concat(MORE_COMPOUND));
 export const isCompound = id => COMPOUND.has(id);
 
 // smallest sensible jump for this exercise
@@ -24,7 +25,7 @@ export function increment(id) {
 // sessions for one exercise from bySession() output, with FitTrack's "working weight" (most-used weight, ties → heavier)
 export function coachSessions(list, skipDate) {
   return (list || []).filter(s => s.date !== skipDate).map(s => {
-    const ds = s.sets.filter(x => x.reps > 0); if (!ds.length) return null;
+    const ds = s.sets.filter(x => x.reps > 0 && x.kind !== 'drop');   // a drop set is meant to be lighter if (!ds.length) return null;
     const cnt = {}; ds.forEach(x => { cnt[x.kg] = (cnt[x.kg] || 0) + 1; });
     const top = +Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || b - a)[0];
     return { date: s.date, sets: ds, top, e1: Math.max(...ds.map(x => e1rm(x.kg, x.reps))), atTop: ds.filter(x => x.kg === top) };
@@ -33,8 +34,8 @@ export function coachSessions(list, skipDate) {
 
 // what to lift next time. lo–hi = the plan's reps (one number in this app's plan, so lo = hi)
 // twice: add weight only after hitting the top of the range two sessions running (fat loss / endurance)
-export function nextLoad(id, list, today, lo = null, hi = lo, { twice = false } = {}) {
-  const ses = coachSessions(list, today), inc = increment(id);
+export function nextLoad(id, list, today, lo = null, hi = lo, { twice = false, step = null } = {}) {
+  const ses = coachSessions(list, today), inc = increment(id) && (step || increment(id));
   if (!ses.length) return null;
   // no rep range given (not in your plan): work one out from your own recent sets. Your usual reps at
   // your working weight; beat them by 2 before the weight goes up, then start again 1 below usual.
@@ -101,6 +102,66 @@ export function nextLoad(id, list, today, lo = null, hi = lo, { twice = false } 
     return { kg, reps: lo, kind: 'down', zh: `連續兩次喺 ${last.top} kg 做唔夠 ${lo} 次，減到 ${kg} kg 重新起步`, en: `Under ${lo} reps at ${last.top} kg twice; drop to ${kg} kg and build back up` };
   }
   return { kg: last.top, reps: lo, kind: 'same', zh: `維持 ${last.top} kg，目標每組最少 ${lo} 次`, en: `Stay at ${last.top} kg and aim for at least ${lo} reps a set` };
+}
+
+// ---------- easy weeks ----------
+const mondayOf = d => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
+// easy = { every: 4, since: Monday it was switched on, skip: [Mondays you trained as usual] }
+export function isEasyWeek(easy, day) {
+  if (!easy?.every || !easy.since) return false;
+  const m = mondayOf(day), n = Math.round(days(easy.since, m) / 7);
+  return n >= 0 && n % easy.every === easy.every - 1 && !(easy.skip || []).includes(m);
+}
+export const easyMonday = mondayOf;
+
+// ---------- the suggestion everyone uses (Log, exercise page, weekly review) ----------
+// rule: how this exercise moves on (progression.js) · easy: easy weeks, whose sessions don't count
+export function suggest(id, list, today, { lo = null, hi = lo, sets = null, twice = false, rule = null, easy = null } = {}) {
+  const k = rule?.k || 'auto';
+  if (k === 'manual') return null;
+  if (rule?.lo) { lo = rule.lo; hi = rule.hi || rule.lo; }
+  const used = (list || []).filter(s => !isEasyWeek(easy, s.date));
+  const out = move(id, used, today, { lo, hi, sets, twice, rule, k });
+  if (!out || !isEasyWeek(easy, today)) return out;
+  // this week is the easy one: lighter and shorter, from your normal weight
+  const base = coachSessions(used, today).at(-1), inc = increment(id) && (rule?.step || increment(id)), n = Math.max(1, Math.ceil((sets || base.atTop.length) / 2));
+  const kg = inc && base.top > inc ? Math.max(inc, roundTo(base.top * 0.9, inc)) : base.top;
+  return { kg, reps: lo || Math.min(...base.atTop.map(x => x.reps)), sets: n, kind: 'down', easy: true, zh: `減量週：組數減半，重量減一成，唔使做到盡`, en: 'Easy week: half the sets, about 10% lighter, nothing to failure' };
+}
+
+function move(id, list, today, { lo, hi, sets, twice, rule, k }) {
+  const auto = nextLoad(id, list, today, lo, hi, { twice, step: rule?.step });
+  if (!auto) return null;
+  const ses = coachSessions(list, today), last = ses.at(-1), inc = increment(id) && (rule?.step || increment(id));
+  const minR = s => Math.min(...s.atTop.map(x => x.reps)), r0 = minR(last);
+  const left = last.atTop.map(x => x.rir).filter(x => x != null), hardest = left.length ? Math.min(...left) : null;
+  // bodyweight, or a few weeks off: the coach's answer stands whatever the rule
+  if (!inc || days(last.date, today) >= 21) return auto;
+  if (k === 'auto') {
+    // you got the reps but had nothing left: earn it once more before going heavier
+    if (auto.kg > last.top && hardest === 0 && !auto.plateau) return { kg: last.top, reps: r0, kind: 'same', zh: `上次 ${last.top} kg 做齊，但已經一下都冇剩。同一個重量再做一次，做得順先加`, en: `You got every rep at ${last.top} kg but had none left. Same weight once more, then go up` };
+    // easy on every set: no need to climb rep by rep
+    const up = roundTo(last.top + inc, inc);
+    if (auto.kind === 'up' && auto.kg === last.top && left.length === last.atTop.length && hardest === 3 && (up - last.top) / last.top <= 0.1) return { kg: up, reps: lo || r0, kind: 'up', zh: `上次每組都仲做到 3 下以上，太輕。直接加到 ${up} kg`, en: `Every set had 3 or more reps left, so it’s too light. Go to ${up} kg` };
+    return auto;
+  }
+  const L = lo || r0, H = hi && hi > L ? hi : L + 4, up = roundTo(last.top + inc, inc), fails = rule?.fails || 2;
+  // sessions in a row at this weight without the reps
+  let miss = 0; for (const s of [...ses].reverse()) { if (s.top !== last.top || minR(s) >= L) break; miss++; }
+  if (miss >= fails) { const kg = Math.max(inc, Math.min(roundTo(last.top * 0.9, inc), roundTo(last.top - inc, inc))); return { kg, reps: L, kind: 'down', zh: `連續 ${miss} 次喺 ${last.top} kg 做唔夠 ${L} 次，減到 ${kg} kg 重新起步`, en: `${miss} session${miss === 1 ? '' : 's'} short of ${L} reps at ${last.top} kg; drop to ${kg} kg and build back up` }; }
+  if (miss) return { kg: last.top, reps: L, kind: 'same', zh: `維持 ${last.top} kg，做齊每組 ${L} 次先再加`, en: `Stay at ${last.top} kg until every set gets ${L} reps` };
+  if (hardest === 0 && k !== 'amrap') return { kg: last.top, reps: L, kind: 'same', zh: `上次做到一下都冇剩，${last.top} kg 再做一次先加`, en: `Nothing left last time: ${last.top} kg once more before moving on` };
+  if (k === 'linear') return { kg: up, reps: L, kind: 'up', zh: `上次 ${last.top} kg 每組做齊 ${L} 次，加到 ${up} kg`, en: `Every set hit ${L} at ${last.top} kg, so go to ${up} kg` };
+  if (k === 'volume') {
+    const n = last.atTop.length, base = sets || Math.min(n, 3), max = base + 2;
+    if (r0 < H) return { kg: last.top, reps: r0 + 1, sets: Math.max(n, base), kind: 'up', zh: `維持 ${last.top} kg，每組做 ${r0 + 1} 次；做到 ${H} 次就加一組`, en: `Stay at ${last.top} kg for ${r0 + 1} reps; at ${H}, add a set` };
+    if (n < max) return { kg: last.top, reps: L, sets: n + 1, kind: 'up', zh: `每組都做到 ${H} 次，今次做 ${n + 1} 組，由 ${L} 次開始`, en: `Every set hit ${H}: do ${n + 1} sets this time, from ${L} reps` };
+    return { kg: up, reps: L, sets: base, kind: 'up', zh: `${n} 組都做到 ${H} 次，加到 ${up} kg，返去 ${base} 組`, en: `${n} sets of ${H} done: go to ${up} kg and back to ${base} sets` };
+  }
+  // amrap: the last set at the working weight
+  const end = last.atTop.at(-1).reps, big = end >= H + 5, kg = big ? roundTo(last.top + 2 * inc, inc) : up;
+  return end >= H ? { kg, reps: L, kind: 'up', zh: `最後一組做到 ${end} 次，加到 ${kg} kg。每組 ${L} 次，最後一組做盡`, en: `Your last set got ${end}, so go to ${kg} kg. Sets of ${L}, last one all out` }
+    : { kg: last.top, reps: L, kind: 'same', zh: `${last.top} kg 每組 ${L} 次，最後一組做盡；做到 ${H} 次就加重`, en: `${last.top} kg for ${L}, last set all out; at ${H} the weight goes up` };
 }
 
 // least-squares slope (units per week) over the last `weeks`

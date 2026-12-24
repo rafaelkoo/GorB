@@ -56,7 +56,7 @@ function sheet(html, label) {
 
 // ---------------- the shop ----------------
 export async function shopScreen(user) {
-  const el = render(`<header class="page-head"><div><h2>🏪 ${t('Shop', '商店')}</h2></div><a class="link" href="#/me">‹ ${t('Me', '我')}</a></header>
+  const el = render(`<header class="page-head"><div><h2>🏪 ${t('Shop', '商店')}</h2></div><a class="link" href="#/game">‹ ${t('Game', '遊戲')}</a></header>
     ${advNav('shop')}<div id="shBody"><p class="muted">${t('Loading…', '載入緊…')}</p></div>`);
   wireAdvNav(el);
   let items, mine, moves = [], cm = null;
@@ -104,7 +104,7 @@ export async function shopScreen(user) {
 
 // ---------------- your pets: the team and the box ----------------
 export async function petsScreen(user) {
-  const el = render(`<header class="page-head"><div><h2>🐾 ${t('Pets', '寵物')}</h2></div><a class="link" href="#/me">‹ ${t('Me', '我')}</a></header>
+  const el = render(`<header class="page-head"><div><h2>🐾 ${t('Pets', '寵物')}</h2></div><a class="link" href="#/game">‹ ${t('Game', '遊戲')}</a></header>
     ${advNav('pets')}<div id="ptBody"><p class="muted">${t('Loading…', '載入緊…')}</p></div>`);
   wireAdvNav(el);
   let pets, prof = null, mv = {};
@@ -360,7 +360,7 @@ export async function mountTeamCard(card, uid, mine) {
 let towerFloorsMap = null;
 const towerFloors = i => { if (!towerFloorsMap) { towerFloorsMap = {}; for (let f = 1; f <= 40; f++) (towerFloorsMap[towerMonster(f)] ||= []).push(f); } return towerFloorsMap[i]; };
 export async function dexScreen() {
-  const el = render(`<header class="page-head"><div><h2>📖 ${t('Dex', '圖鑑')}</h2></div><a class="link" href="#/me">‹ ${t('Me', '我')}</a></header>
+  const el = render(`<header class="page-head"><div><h2>📖 ${t('Dex', '圖鑑')}</h2></div><a class="link" href="#/game">‹ ${t('Game', '遊戲')}</a></header>
     ${advNav('dex')}<div id="dxBody"><p class="muted">${t('Loading…', '載入緊…')}</p></div>`);
   wireAdvNav(el);
   let dx;
@@ -405,7 +405,7 @@ export async function dexScreen() {
 
 // ---------------- the Boss Lair ----------------
 export async function lairScreen() {
-  const el = render(`<header class="page-head"><div><h2>👑 ${t('Boss Lair', 'Boss 巢穴')}</h2></div><a class="link" href="#/me">‹ ${t('Me', '我')}</a></header>
+  const el = render(`<header class="page-head"><div><h2>👑 ${t('Boss Lair', 'Boss 巢穴')}</h2></div><a class="link" href="#/game">‹ ${t('Game', '遊戲')}</a></header>
     ${advNav('lair')}<div id="lrBody"><p class="muted">${t('Loading…', '載入緊…')}</p></div>`);
   wireAdvNav(el);
   let st;

@@ -19,6 +19,9 @@ export const CARDIO = [
   { id: 'battle_ropes', en: 'Battle ropes', zh: '戰繩' },
   { id: 'sled_push', en: 'Sled push', zh: '推雪橇' },
   { id: 'box_jump', en: 'Box jump', zh: '跳箱' },
+  { id: 'elliptical', en: 'Elliptical', zh: '橢圓機' },
+  { id: 'air_bike', en: 'Air bike', zh: '風阻單車' },
+  { id: 'ski_erg', en: 'Ski erg', zh: '滑雪機' },
   // counts as climbing, not cardio (migration 036): no Speed, goes to Technique and climbing moves
   { id: 'boulder', en: 'Bouldering', zh: '抱石', climb: true }
 ];

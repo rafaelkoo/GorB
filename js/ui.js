@@ -6,9 +6,6 @@ import { storyEditor } from './story.js';
 import { pickEmoji } from './emoji.js';
 import { gymCardHtml, todayStripHtml, wireTodayStrip, mountGym } from './gym.js';
 import { openTodayChest } from './rewards.js';
-import { bossCardHtml, mountBoss } from './boss.js';
-import { mountXmas } from './xmas.js';
-import { matchesCardHtml, mountMatches } from './battle.js';
 import { FEED_PAGE } from './config.js';
 import { pushSupported, pushState, enablePush } from './push.js';
 import { t, setLang, langSwitchHtml, fmtDateTime, monthName, getLang } from './i18n.js';
@@ -227,21 +224,25 @@ export async function openPhoto(path, onReply, getUrl = api.fullPhoto) {
 }
 
 const ASK_KEY = 'gob_ask_push';
+// photos or ranking: whichever you looked at last, until the app is closed
+let lastTab = 'feed';
+const feedTab = k => (k ? (lastTab = k) : lastTab);
 
 export async function group(user, groupId, limit = FEED_PAGE) {
   const groups = await api.myGroups();
   const g = groups.find(x => x.id === groupId);
   if (!g) { location.hash = '#/all'; return; }
-  const [board, feed, doneToday, unread, week, gymRows, boss, dogs] = await Promise.all([
+  const [board, feed, doneToday, unread, week, gymRows, dogs, weekDays, profile] = await Promise.all([
     api.leaderboard(groupId), api.groupFeed(groupId, limit + 1), api.checkedInToday(user.id), api.chatUnread().catch(() => ({})),
-    api.weekReview(groupId).catch(() => null), api.gymToday(groupId).catch(() => null), api.groupBoss(groupId).catch(() => null),
-    api.groupDogs(groupId).catch(() => [])
+    api.weekReview(groupId).catch(() => null), api.gymToday(groupId).catch(() => null),
+    api.groupDogs(groupId).catch(() => []), api.daysThisWeek(user.id), api.getProfile(user.id)
   ]);
   const nUnread = unread[groupId] || 0;
   const more = feed.length > limit; if (more) feed.pop();
   const mine = board.find(r => r.user_id === user.id);
   const myRank = mine ? 1 + board.filter(r => r.days > mine.days).length : null;
   let asked = false; try { asked = sessionStorage.getItem(ASK_KEY) === '1'; } catch {}
+  const goal = profile.days_per_week || 0, tab = feedTab();
   const inviteLink = `${location.origin}${location.pathname}#/join/${g.invite_code}`;
   const el = render(`
     <header class="page-head">
@@ -254,22 +255,21 @@ export async function group(user, groupId, limit = FEED_PAGE) {
       <div class="hero-top">
         <div class="hero-text">
           <p class="status">${doneToday ? `${ICON.check(16)} ${t('You checked in today', '你今日打咗卡')}` : t('Not checked in today', '今日仲未打卡')}</p>
-          <p class="big-num"><span data-count="${mine?.days ?? 0}">${mine?.days ?? 0}</span><small>${t(`day${(mine?.days ?? 0) === 1 ? '' : 's'} in ${monthName()}`, `日 · ${monthName()}`)}${myRank ? t(` · #${myRank}`, ` · 排第 ${myRank}`) : ''}</small></p>
+          <p class="big-num"><span data-count="${weekDays}">${weekDays}</span><small>${goal ? t(`of ${goal} days this week`, `/ ${goal} 日 · 今個星期`) : t(`day${weekDays === 1 ? '' : 's'} this week`, '日 · 今個星期')}</small></p>
+          <p class="muted small">${t(`${mine?.days ?? 0} in ${monthName()}`, `${monthName()}去咗 ${mine?.days ?? 0} 日`)}${myRank ? t(` · #${myRank} in the group`, ` · group 排第 ${myRank}`) : ''}</p>
         </div>
         <a class="cta" href="#/checkin/${g.id}">${ICON.camera(22)}<span>${doneToday ? t('Again', '再打卡') : t('I’m at the gym', '我喺 gym')}</span></a>
       </div>
+      ${gymCardHtml()}
       ${todayStripHtml(gymRows, user)}
     </section>
     ${pushSupported() && asked ? '<section class="card notif ask" id="notif" hidden></section>' : ''}
-    ${gymCardHtml()}
-    <div id="xmasSlot"></div>
-    ${bossCardHtml(boss)}
-    ${matchesCardHtml()}
-    <section class="card"><div class="card-head"><h3>${esc(monthName())} · ${t('days at the gym', '去 gym 日數')}</h3>
+    <div class="seg two" role="tablist" aria-label="${t('Photos or ranking', '相或者排名')}">${[['feed', t('Photos', '相')], ['rank', t('Ranking', '排名')]].map(([k, l]) => `<button role="tab" data-ft="${k}" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <section class="card" data-pane="rank" ${tab === 'rank' ? '' : 'hidden'}><div class="card-head"><h3>${esc(monthName())} · ${t('days at the gym', '去 gym 日數')}</h3>
       <span class="links"><a class="link" href="#/h/${g.id}">${t('History', '歷史')} ›</a><a class="link" href="#/r/${g.id}">${t('All rankings', '全部排名')} ›</a></span></div>${boardHtml(board, user)}
       <p class="muted small reset-note">${t('Restarts on the 1st of every month', '每個月 1 號重新計')}</p>
       ${weekHtml(week, user)}</section>
-    <section class="feed-sec"><div class="card-head"><h3>${t('Latest', '最新')}</h3><span class="muted small">${t('Photos stay for 7 days', '相片保留 7 日')}</span></div>
+    <section class="feed-sec" data-pane="feed" ${tab === 'feed' ? '' : 'hidden'}><div class="card-head"><h3>${t('Latest', '最新')}</h3><span class="muted small">${t('Photos stay for 7 days', '相片保留 7 日')}</span></div>
       ${feed.length ? feed.map(r => postHtml(r, user)).join('') : `<p class="muted">${t('Nobody has checked in yet. Be first.', '仲未有人打卡，做第一個啦。')}</p>`}
       ${more ? `<button id="more" class="ghost">${t('Show more', '睇多啲')}</button>` : ''}
     </section>
@@ -278,9 +278,11 @@ export async function group(user, groupId, limit = FEED_PAGE) {
   mountGym(el, gymRows, user, groupId, dogs);
   wireTodayStrip(el, groupId, gymRows, user);
   slideChips(el.querySelector('.grp-switch'), 'gob_chip_g');
-  mountBoss(el, boss, groupId);
-  mountXmas(el.querySelector('#xmasSlot'));
-  mountMatches(el, user, groupId, board);
+  el.querySelectorAll('[data-ft]').forEach(b => b.onclick = () => {
+    const k = b.dataset.ft; feedTab(k);
+    el.querySelectorAll('[data-ft]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', String(x === b)); });
+    el.querySelectorAll('[data-pane]').forEach(x => { x.hidden = x.dataset.pane !== k; });
+  });
   // right after a check-in, offer notifications once
   if (pushSupported() && asked) {
     pushState().then(st => {

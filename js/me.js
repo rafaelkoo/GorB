@@ -1,20 +1,18 @@
 // "Me" page: weekly target, lift targets, body details + goal, daily numbers, settings.
 // Body details are private unless "Show to my groups" is on (the database enforces this).
 import * as api from './supa.js';
-import { avatarCardHtml, mountAvatarEditor, characterCardHtml, mountCharacterCard } from './gym.js';
-import { cleanAvatar } from './pixel.js';
-import { questsCardHtml, mountQuests } from './quests.js';
-import { seasonCardHtml, mountSeason } from './season.js';
-import { movesCardHtml, mountMoves, advCardHtml } from './battle.js';
+import { avatarCardHtml, mountAvatarEditor } from './gym.js';
+import { gameOn, setGameState } from './gamestate.js';
+import { exportSheet } from './export.js';
 import { BIG_FOUR } from './exercises.js';
 import { GQS, STD } from './ftdata.js';
 import { t, getLang, setLang, langSwitchHtml, fmtDay } from './i18n.js';
-import { exName, kg, picker, spark, bySession, prOf } from './tracker.js';
+import { exName, kg, picker, bySession, prOf } from './tracker.js';
 import { pushSupported, pushState, enablePush, disablePush, testNotification } from './push.js';
 import { esc, render, busy, showError, toast, wireLangSwitch } from './ui.js';
 import { importFitTrack } from './importer.js';
 import { pop, popAfter } from './motion.js';
-import { targetStatus, targetAdvice, bodyAdvice, e1rm } from './coach.js';
+import { targetStatus, targetAdvice, e1rm } from './coach.js';
 
 // FitTrack goals (same ids)
 export const GOALS = [
@@ -36,6 +34,7 @@ const bmi = (w, h) => +(w / ((h / 100) ** 2)).toFixed(1);
 const bmiLabel = b => b < 18.5 ? t('Underweight', '過輕') : b < 23 ? t('Healthy', '正常') : b < 27.5 ? t('Overweight', '過重') : t('Obese', '肥胖');
 // Mifflin–St Jeor × 1.55 (moderately active), as in FitTrack; FitTrack had no sex field and used the male constant
 const tdee = (w, h, a, sex) => Math.round((10 * w + 6.25 * h - 5 * a + (sex === 'female' ? -161 : 5)) * 1.55);
+export const maintenance = (b, w) => (w && b?.height_cm && b?.age ? tdee(w, +b.height_cm, b.age, b.sex) : null);
 
 // the follow-up questions for the chosen goal (FitTrack's GQS)
 function goalQuestionsHtml(b, profile) {
@@ -45,13 +44,13 @@ function goalQuestionsHtml(b, profile) {
   return `<div class="goal-qs">${qs.map(q => q.type === 'choice'
     ? `<div class="gq"><span class="gq-q">${esc(t(q.en, q.zh))}</span><div class="chips wrap">${q.opts.map(o => `<button type="button" data-gq="${q.id}" data-gq-opt="${o.id}" class="${cur(q) === o.id ? 'on' : ''}" aria-pressed="${cur(q) === o.id}">${esc(t(o.en, o.zh))}</button>`).join('')}</div></div>`
     : `<label class="gq"><span class="gq-q">${esc(t(q.en, q.zh))}</span><input data-gq="${q.id}" inputmode="decimal" min="${q.min ?? ''}" max="${q.max ?? ''}" step="${q.step ?? 1}" value="${cur(q) ?? ''}" placeholder="${q.def ?? ''}"></label>`).join('')}
-    <p class="muted small">${t('Your answers tune the training guide (rep ranges, sets for your focus area, cardio minutes, gym days) and your daily habits on the Log page.', '你嘅答案會調整訓練指南（次數範圍、重點部位嘅組數、cardio 分鐘、去 gym 日數）同「記錄」頁嘅每日習慣。')}</p></div>`;
+    <p class="muted small">${t('Your answers tune the training guide (rep ranges, sets for your focus area, cardio minutes, gym days).', '你嘅答案會調整訓練指南（次數範圍、重點部位嘅組數、cardio 分鐘、去 gym 日數）。')}</p></div>`;
 }
 
 // strength level against your body weight (FitTrack's standards: novice / intermediate / advanced)
 const LEVELS = [['Starting out', '入門'], ['Novice', '新手'], ['Intermediate', '中級'], ['Advanced', '進階']];
 const LIFT_ORDER = { all3: ['squat', 'bench_press', 'deadlift'], squat: ['squat'], bench: ['bench_press'], deadlift: ['deadlift'] };
-function strengthCardHtml(history, bw, b) {
+export function strengthCardHtml(history, bw, b) {
   const since = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10), best = {};
   for (const r of history || []) if (STD[r.exercise_id] && r.performed_on >= since && r.reps >= 1 && r.reps <= 30 && r.weight_kg > 0)
     best[r.exercise_id] = Math.max(best[r.exercise_id] || 0, e1rm(+r.weight_kg, r.reps));
@@ -69,7 +68,7 @@ function strengthCardHtml(history, bw, b) {
         <span class="muted small">${t(`${kg(Math.round(best[id]))} (${r.toFixed(2)}× body weight)${nextKg ? ` · ${LEVELS[lv + 1][0]} at about ${kg(nextKg)}` : ''}`, `${kg(Math.round(best[id]))}（${r.toFixed(2)} 倍體重）${nextKg ? ` · 大約 ${kg(nextKg)} 到${LEVELS[lv + 1][1]}` : ''}`)}</span></li>`;
     }).join('')}</ul>
     <p class="muted small">${t('Estimated one-rep max from your best sets. Dumbbell lifts are per dumbbell. A rough guide, not a test.', '用你最好嗰組估算一次最大重量。啞鈴動作計單隻。只係大概參考。')}</p>`
-    : `<p class="muted">${t('Log your body weight above to see your level for each lift.', '喺上面記錄體重，就會見到每個動作嘅等級。')}</p>`}</section>`;
+    : `<p class="muted">${t('Log your body weight under Body to see your level for each lift.', '喺「身體」記錄體重，就會見到每個動作嘅等級。')}</p>`}</section>`;
 }
 
 const num = v => (v === '' || v == null ? null : Number(String(v).replace(',', '.')));
@@ -104,33 +103,20 @@ export async function meScreen(user) {
     api.getProfile(user.id), api.bodyProfile(user.id), api.weights(user.id), api.liftTargets(user.id),
     api.liftHistory(user.id), api.daysThisWeek(user.id)
   ]);
-  const card = await api.characterCard(user.id).catch(() => null);
   const b = body || {};
   const sessions = bySession(history);
   const latest = weights.at(-1)?.weight_kg != null ? +weights.at(-1).weight_kg : null;
-  const first = weights[0]?.weight_kg != null ? +weights[0].weight_kg : null;
-  const goalW = b.goal_weight_kg != null ? +b.goal_weight_kg : null;
   const target = profile.days_per_week;
   const canCalc = latest && b.height_cm && b.age;
   const plan = PLAN[b.goal_id];
-  const maint = canCalc ? tdee(latest, +b.height_cm, b.age, b.sex) : null;
+  const maint = maintenance(b, latest);
 
   const el = render(`
     <header class="page-head me-head">
       <div class="avatar" aria-hidden="true">${esc((profile.display_name || '?').slice(0, 1).toUpperCase())}</div>
       <div><h2>${esc(profile.display_name)}</h2><p class="muted">${esc(user.email || '')}</p></div>
-      <a class="link" href="#/p/me">${t('My progress', '我嘅進度')} ›</a>
     </header>
 
-    ${characterCardHtml(card, profile.display_name, cleanAvatar(profile.avatar, user.id))}
-    ${advCardHtml()}
-    ${movesCardHtml(true)}
-    ${seasonCardHtml()}
-    ${questsCardHtml()}
-        <details class="fold" data-fold="avatar"><summary class="fold-sum"><span>🎨 ${t('My character’s look', '角色外觀')}</span><span class="fold-chev" aria-hidden="true">›</span></summary>
-    ${avatarCardHtml()}
-    </details>
-    <details class="fold" data-fold="training"><summary class="fold-sum"><span>🏋️ ${t('Training setup: target days, lift targets, workout days', '訓練設定：目標日數、舉重目標、訓練日')}</span><span class="fold-chev" aria-hidden="true">›</span></summary>
     <section class="card">
       <div class="card-head"><h3>${t('Gym days this week', '今個星期去 gym')}</h3></div>
       <div class="week">
@@ -142,6 +128,7 @@ export async function meScreen(user) {
       <p class="muted small">${t('Your groups can see this target.', 'Group 入面嘅人睇到呢個目標。')}</p>
     </section>
 
+    <details class="fold" data-fold="training"><summary class="fold-sum"><span>${t('Lift targets and workout days', '舉重目標同訓練日')}</span><span class="fold-chev" aria-hidden="true">›</span></summary>
     <section class="card">
       <div class="card-head"><h3>${t('Lift targets', '舉重目標')}</h3><button id="addtarget" class="ghost small-btn">+ ${t('Add', '加')}</button></div>
       ${targets.length ? `<ul class="targets">${targets.map(tg => {
@@ -160,20 +147,7 @@ export async function meScreen(user) {
     <a class="card linkcard" href="#/plan"><div><h3>${t('Workout days', '訓練日')}</h3><p class="muted small">${t('Your days to pick from, like Arms or Legs. The Log page fills in the one you pick.', '你會揀嘅訓練日，例如手臂日、腿日。喺「記錄」頁揀咗就會自動填好。')}</p></div><span aria-hidden="true">›</span></a>
     </details>
 
-    <details class="fold" data-fold="body"><summary class="fold-sum"><span>📏 ${t('Body, goal and strength', '身體、目標同力量')}</span><span class="fold-chev" aria-hidden="true">›</span></summary>
-    <section class="card">
-      <div class="card-head"><h3>${t('Body weight', '體重')}</h3><span class="pill ${b.share_body ? 'on' : ''}">${b.share_body ? t('Shown to groups', 'Group 睇到') : t('Private', '私人')}</span></div>
-      <div class="stats">
-        <div><span class="muted">${t('Now', '而家')}</span><b>${latest ? kg(latest) : '—'}</b></div>
-        <div><span class="muted">${t('Goal', '目標')}</span><b>${goalW ? kg(goalW) : '—'}</b></div>
-        <div><span class="muted">${t('Change', '變化')}</span><b>${latest && first && weights.length > 1 ? `${latest - first > 0 ? '+' : ''}${+(latest - first).toFixed(1)} kg` : '—'}</b></div>
-      </div>
-      ${spark(weights.map(w => +w.weight_kg), t('Body weight over time', '體重走勢'))}
-      ${latest && goalW ? `<p class="muted small">${Math.abs(latest - goalW) < 0.05 ? t('At your goal weight 🎯', '到咗目標體重 🎯') : t(`${+Math.abs(latest - goalW).toFixed(1)} kg to go`, `仲差 ${+Math.abs(latest - goalW).toFixed(1)} kg`)}${weights.length ? ` · ${t('last logged', '上次記錄')} ${esc(fmtDay(weights.at(-1).logged_on))}` : ''}</p>` : ''}
-      ${(() => { const a = bodyAdvice(weights, goalW, b.goal_date, maint, api.ukToday()); return a ? `<p class="advice ${a.state}">${esc(t(a.en, a.zh))}</p>` : ''; })()}
-      <form id="wlog" class="inline"><input id="w" inputmode="decimal" placeholder="${t('Today’s weight (kg)', '今日體重（kg）')}" aria-label="${t('Today’s weight in kg', '今日體重 kg')}"><button>${t('Log', '記錄')}</button></form>
-    </section>
-
+    <details class="fold" data-fold="body"><summary class="fold-sum"><span>${t('Training goal and my details', '健身目標同我嘅資料')}</span><span class="fold-chev" aria-hidden="true">›</span></summary>
     <section class="card">
       <div class="card-head"><h3>${t('My goal', '我嘅目標')}</h3></div>
       <div class="chips wrap" id="goals">${GOALS.map(g => `<button data-goal="${g.id}" class="${b.goal_id === g.id ? 'on' : ''}">${esc(t(g.en, g.zh))}</button>`).join('')}</div>
@@ -185,10 +159,9 @@ export async function meScreen(user) {
           <div><span class="muted">${t('Water', '飲水')}</span><b>${(latest * 0.033).toFixed(1)} L</b><span class="muted small">/ ${t('day', '日')}</span></div>
         </div>
         <p class="muted small">${t(`Rough guide from your details (maintenance about ${maint} kcal${plan ? `, ${plan.kcal >= 0 ? '+' : ''}${plan.kcal} for your goal` : ''}). Not medical advice.`, `根據你嘅資料大概估計（維持體重大約 ${maint} kcal${plan ? `，目標調整 ${plan.kcal >= 0 ? '+' : ''}${plan.kcal}` : ''}）。唔係醫療建議。`)}</p>`
-      : `<p class="muted">${t('Fill in your height, age and today’s weight to see BMI, calories, protein and water for your goal.', '填埋身高、年齡同今日體重，就會計到 BMI、卡路里、蛋白質同飲水量。')}</p>`}
+      : `<p class="muted">${t('Fill in your height and age, and log your weight on the Progress tab, to see BMI, calories, protein and water for your goal.', '填埋身高同年齡，再喺「進度」記錄體重，就會計到 BMI、卡路里、蛋白質同飲水量。')} <a class="link" href="#/prog/body">${t('Log weight', '記錄體重')} ›</a></p>`}
     </section>
 
-    ${strengthCardHtml(history, latest, b)}
     <section class="card">
       <div class="card-head"><h3>${t('My details', '我嘅資料')}</h3></div>
       <form id="details" class="grid2">
@@ -205,14 +178,15 @@ export async function meScreen(user) {
     </section>
     </details>
 
-    <details class="fold" data-fold="settings"><summary class="fold-sum"><span>⚙️ ${t('Settings and FitTrack', '設定同 FitTrack')}</span><span class="fold-chev" aria-hidden="true">›</span></summary>
-    <section class="card">
-      <div class="card-head"><h3>${t('Bring over FitTrack', '搬 FitTrack 資料過嚟')}</h3></div>
-      <p class="muted small">${t('In FitTrack: Me → Export. Then pick that fittrack-backup file here. Workouts, body weight, details, goal, plan and targets come across; days you already logged here are kept as they are.', '喺 FitTrack：我 → 匯出。然後喺呢度揀嗰個 fittrack-backup 檔。訓練記錄、體重、資料、目標、計劃同舉重目標都會搬過嚟；呢度已經有記錄嘅日子會保持唔變。')}</p>
-      <label class="file-btn"><input type="file" id="ftfile" accept="application/json,.json">${t('Choose FitTrack backup', '揀 FitTrack 備份檔')}</label>
-      <p id="ftstate" class="muted small" hidden></p>
-    </section>
+    <section class="card"><label class="switch"><input type="checkbox" id="gameSw" ${gameOn() ? 'checked' : ''}>
+        <span><b>${t('Game', '遊戲')}</b><small class="muted">${gameOn() ? t('Boss, tower, pets, quests and season', '魔王、塔、寵物、任務、賽季') : t('Off. Your pets, coins and levels are kept.', '熄咗。寵物、金幣同等級都會留低。')}</small></span></label>
+      ${gameOn() ? `<a class="button" href="#/game">${t('Open the game', '打開遊戲')}</a>` : ''}</section>
 
+    <details class="fold" data-fold="avatar"><summary class="fold-sum"><span>${t('My character’s look', '角色外觀')}</span><span class="fold-chev" aria-hidden="true">›</span></summary>
+    ${avatarCardHtml()}
+    </details>
+
+    <details class="fold" data-fold="settings"><summary class="fold-sum"><span>${t('Settings', '設定')}</span><span class="fold-chev" aria-hidden="true">›</span></summary>
     <section class="card">
       <div class="card-head"><h3>${t('Settings', '設定')}</h3></div>
       <div class="setting"><span>${t('Language', '語言')}</span>${langSwitchHtml()}</div>
@@ -221,8 +195,15 @@ export async function meScreen(user) {
       <div class="setting"><span>${t('Name', '名')}</span><form id="rename" class="inline"><input id="nm" maxlength="40" value="${esc(profile.display_name)}" aria-label="${t('Name', '名')}"><button class="ghost">${t('Save', '儲存')}</button></form></div>
       ${pushSupported() ? `<div class="setting col"><span>${t('Notifications', '通知')}</span><p id="nstate" class="muted small">…</p>
         <div class="row"><button id="non" hidden>${t('Turn on', '開')}</button><button id="ntest" class="ghost" hidden>${t('Send test', '測試')}</button><button id="noff" class="ghost" hidden>${t('Turn off', '關')}</button></div></div>` : ''}
+      <div class="setting"><span>${t('My data', '我嘅資料')}</span><button id="exportBtn" class="ghost small-btn">${t('Export CSV', '匯出 CSV')}</button></div>
       <button id="signout" class="ghost danger">${t('Sign out', '登出')}</button>
       <p class="muted small" id="appVer">${t('Version', '版本')}: …</p>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>${t('Bring over FitTrack', '搬 FitTrack 資料過嚟')}</h3></div>
+      <p class="muted small">${t('In FitTrack: Me → Export. Then pick that fittrack-backup file here. Workouts, body weight, details, goal, plan and targets come across; days you already logged here are kept as they are.', '喺 FitTrack：我 → 匯出。然後喺呢度揀嗰個 fittrack-backup 檔。訓練記錄、體重、資料、目標、計劃同舉重目標都會搬過嚟；呢度已經有記錄嘅日子會保持唔變。')}</p>
+      <label class="file-btn"><input type="file" id="ftfile" accept="application/json,.json">${t('Choose FitTrack backup', '揀 FitTrack 備份檔')}</label>
+      <p id="ftstate" class="muted small" hidden></p>
     </section>
     </details>`);
 
@@ -230,9 +211,12 @@ export async function meScreen(user) {
   const again = () => meScreen(user).catch(showError);
 
   mountAvatarEditor(el, user, profile);
-  mountCharacterCard(el, cleanAvatar(profile.avatar, user.id), user.id);
-  mountQuests(el);
-  mountMoves(el, user, true);
+  el.querySelector('#gameSw').onchange = async e => {
+    const v = e.target.checked;
+    try { await api.updateProfile(user.id, { game_on: v }); setGameState(v); const y = scrollY; await again(); scrollTo(0, y); toast(v ? t('Game on', '遊戲開咗') : t('Game off. Everything is kept.', '遊戲熄咗，所有嘢都會留低。')); }
+    catch (err) { e.target.checked = !v; showError(err); }
+  };
+  el.querySelector('#exportBtn').onclick = () => exportSheet(user);
   // the version: the name of the app copy the service worker saved on this phone
   try { caches.keys().then(k => { const v = k.filter(n => n.startsWith('gob-v')).sort().pop(); const p = el.querySelector('#appVer'); if (p) p.textContent = `${t('Version', '版本')}: ${v ? v.replace('gob-', '') : t('not saved yet', '未儲存')}`; }); } catch {}
   // the folded groups remember whether you left them open
@@ -240,7 +224,6 @@ export async function meScreen(user) {
     try { d.open = localStorage.getItem('gob_fold_' + d.dataset.fold) === '1'; } catch {}
     d.addEventListener('toggle', () => { try { localStorage.setItem('gob_fold_' + d.dataset.fold, d.open ? '1' : '0'); } catch {} });
   });
-  mountSeason(el, () => mountAvatarEditor(el, user, profile));
   el.querySelector('#days').onchange = async e => {
     try { await api.updateProfile(user.id, { days_per_week: e.target.value ? +e.target.value : null }); again(); } catch (err) { showError(err); }
   };
@@ -257,12 +240,6 @@ export async function meScreen(user) {
   el.querySelectorAll('[data-drop]').forEach(btn => btn.onclick = async () => {
     try { await api.dropLiftTarget(user.id, btn.dataset.drop); again(); } catch (err) { showError(err); }
   });
-  el.querySelector('#wlog').onsubmit = async e => {
-    e.preventDefault();
-    const v = num(el.querySelector('#w').value);
-    if (!(v >= 30 && v <= 300)) return showError({ message: t('Enter a weight between 30 and 300 kg.', '輸入 30 至 300 kg 之間嘅體重。') });
-    try { await api.logWeight(user.id, v); await again(); toast(t('Weight logged.', '體重已記錄。')); } catch (err) { showError(err); }
-  };
   // goal follow-up answers: saved with the goal; gym days and kilos to lose go into the existing settings
   const saveAnswer = async (q, v) => {
     const ans = { ...(b.goal_answers || {}), [q]: v };

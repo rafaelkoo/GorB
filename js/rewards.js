@@ -3,12 +3,14 @@
 import * as api from './supa.js';
 import { t } from './i18n.js';
 import { drawChest } from './pixel.js';
+import { gameOn } from './gamestate.js';
 
 const londonDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // after a check-in: show today's chest if it hasn't been opened on this phone yet
 export async function openTodayChest() {
+  if (!gameOn()) return;
   const day = londonDay(), seenKey = `gob_chest_${day}`;
   try { if (localStorage.getItem(seenKey)) return; } catch { /* fine */ }
   let rows = [];

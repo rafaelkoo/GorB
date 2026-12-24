@@ -6,12 +6,14 @@ import { EXERCISES, EX, CATS, BIG_FOUR, isTimed, isClimb, GRADES, vGrade, search
 import { t, getLang, fmtDay, fmtLongToday } from './i18n.js';
 import { cleanPlan, dayName, suggestDay, findItem } from './plan.js';
 import { openExercise } from './exsheet.js';
-import { nextLoad, holdNext } from './coach.js';
-import { startRest } from './timer.js';
-import { points, coverage, levelCardHtml, coverageHtml, habitList } from './score.js';
+import { suggest, holdNext, isEasyWeek, easyMonday } from './coach.js';
+import { ruleSheet, canRule } from './progression.js';
+import { startRest, stopRest } from './timer.js';
+import { coverage, coverageHtml } from './score.js';
+import { gameOn } from './gamestate.js';
+import { platesFor, volumeOf } from './trend.js';
 import { cardioHtml, wireCardio } from './cardio.js';
 import { schemeOf, schemeFor, schemeKey } from './scheme.js';
-import { reviewDue } from './review.js';
 import { addCustomSheet, requestSheet } from './custom.js';
 import { btnLoading, btnDone, btnReset, popAfter } from './motion.js';
 
@@ -23,7 +25,7 @@ export const exName = id => (getLang() === 'zh' ? EX[id]?.zh : EX[id]?.en) || id
 const exSub = id => (getLang() === 'zh' ? EX[id]?.en : EX[id]?.zh) || '';
 const CAT_ZH = { chest: '胸', back: '背', legs: '腿', shoulders: '肩', arms: '手臂', core: '核心', other: '其他' };
 const catName = k => t(CATS[k], CAT_ZH[k]);
-const EQ_ZH = { Barbell: '槓鈴', Dumbbell: '啞鈴', Machine: '器械', Cable: '滑輪', Bodyweight: '自身體重', Other: '其他' };
+const EQ_ZH = { Kettlebell: '壺鈴', Band: '彈力帶', Barbell: '槓鈴', Dumbbell: '啞鈴', Machine: '器械', Cable: '滑輪', Bodyweight: '自身體重', Other: '其他' };
 const equipName = e => t(e, EQ_ZH[e] || e);
 
 function showError(err) {
@@ -43,7 +45,7 @@ export function bySession(rows) {
     const list = out[r.exercise_id] || (out[r.exercise_id] = []);
     let s = list[list.length - 1];
     if (!s || s.date !== r.performed_on) list.push(s = { date: r.performed_on, sets: [] });
-    s.sets.push({ kg: +r.weight_kg, reps: r.reps });
+    s.sets.push({ kg: +r.weight_kg, reps: r.reps, ...(r.kind ? { kind: r.kind } : {}), ...(r.rir != null ? { rir: r.rir } : {}) });
   }
   return out;
 }
@@ -51,7 +53,7 @@ const bestKg = sets => Math.max(0, ...sets.filter(s => s.reps >= 1).map(s => s.k
 export const prOf = sessions => sessions.reduce((b, s) => { const k = bestKg(s.sets); return k > b.kg ? { kg: k, date: s.date } : b; }, { kg: 0, date: null });
 // a weight, or a V grade for climbing
 const amt = (id, v) => (isClimb(id) ? vGrade(v) : kg(v));
-function setsText(sets, id) {
+export function setsText(sets, id) {
   // climbing: "Topped V5, V4, V4 · tried V6"
   if (isClimb(id)) {
     const desc = xs => xs.map(s => s.kg).sort((a, b) => b - a).map(vGrade).join(', ');
@@ -61,10 +63,21 @@ function setsText(sets, id) {
   // "3 × 5 @ 100 kg" when every set matches, else "100×5, 105×3"; timed holds read "3 × 30s @ 20 kg"
   const timed = isTimed(id), u = timed ? 's' : '';
   const same = sets.every(s => s.kg === sets[0].kg && s.reps === sets[0].reps);
+  // bodyweight: the kilos would only say 0
+  if (sets.every(s => !(s.kg > 0))) return same ? `${sets.length} × ${sets[0].reps}${u}` : sets.map(s => `${s.reps}${u}`).join(', ');
   return same ? `${sets.length} × ${sets[0].reps}${u} @ ${kg(sets[0].kg)}` : sets.map(s => `${+s.kg}×${s.reps}${u}`).join(', ');
 }
 
 // ---------- log today's workout ----------
+// kinds of set. Warm-ups are saved apart from the rest and never count towards PRs, volume or rankings.
+const KINDS = {
+  '': ['Working set', '正式組', 'Counts towards PRs and volume', '計入 PR 同總容量'],
+  warm: ['Warm-up', '熱身組', 'Never counts', '唔計 PR，唔計總容量'],
+  fail: ['To failure', '力竭組', 'Until you can’t do another', '做到做唔到為止'],
+  drop: ['Drop set', '遞減組', 'Less weight, no rest before it', '減重量即刻再做，唔休息']
+};
+const MARK = { warm: ['W', '熱'], fail: ['F', '竭'], drop: ['D', '減'] };
+const workSets = it => it.sets.filter(s => s.kind !== 'warm');
 const draftKey = uid => `gob_draft_${uid}_${api.ukToday()}`;
 const loadDraft = uid => { try { return JSON.parse(localStorage.getItem(draftKey(uid))); } catch { return null; } };
 const saveDraft = (uid, d) => { try { localStorage.setItem(draftKey(uid), JSON.stringify(d)); } catch { /* storage blocked */ } };
@@ -73,9 +86,9 @@ const dropDraft = uid => { try { localStorage.removeItem(draftKey(uid)); } catch
 export async function logScreen(user) {
   const today = api.ukToday(), weekday = api.ukWeekday();
   const weekStart = api.ukWeekStart();
-  const [rows, savedPlan, body, ticks, wlog, clogs] = await Promise.all([api.liftHistory(user.id), api.getPlan(user.id), api.bodyProfile(user.id), api.habitTicks(user.id, api.ukToday()), api.weights(user.id), api.cardioLogs(user.id, weekStart)]);
+  const [rows, savedPlan, body, clogs, notes, warmDays] = await Promise.all([api.liftHistory(user.id), api.getPlan(user.id), api.bodyProfile(user.id), api.cardioLogs(user.id, weekStart),
+    api.exerciseNotes(user.id).catch(() => ({})), api.warmups(user.id, today).catch(() => [])]);
   const cst = { logs: clogs, pick: null, mins: 30, target: schemeOf(body?.goal_id, body?.goal_answers)?.cardio || null, today, weekStart };
-  const habitsDone = new Set(ticks.map(x => x.habit)), habits = habitList(wlog.at(-1) ? +wlog.at(-1).weight_kg : null, schemeOf(body?.goal_id, body?.goal_answers)?.steps, body?.goal_id === 'wellness' ? body?.goal_answers?.focus : null);
   const restSec = body?.rest_sec || 90;
   const history = bySession(rows);
   const fullPlan = cleanPlan(savedPlan || {});
@@ -98,13 +111,17 @@ export async function logScreen(user) {
   const planRange = id => { const e = (pickedDay()?.items || []).find(x => x.id === id) || findItem(fullPlan, id); if (e) return [e.lo || e.reps, e.reps]; if (sc) { const [, lo, hi] = schemeFor(sc, id); return [lo, hi]; } return [null, null]; };
   const twice = scKey === 'fat' || scKey === 'endurance';
   const inPlan = id => !!((pickedDay()?.items || []).find(x => x.id === id) || findItem(fullPlan, id));
-  const coach = id => (isClimb(id) ? null : isTimed(id) ? holdNext(id, history[id], today, ...planRange(id), inPlan(id)) : nextLoad(id, history[id], today, ...planRange(id), { twice }));
+  const coach = id => (isClimb(id) ? null : isTimed(id) ? holdNext(id, history[id], today, ...planRange(id), inPlan(id)) : suggest(id, history[id], today, { lo: planRange(id)[0], hi: planRange(id)[1], sets: planSets(id), twice, rule: fullPlan.rules?.[id], easy: fullPlan.easy }));
+  const planSets = id => ((pickedDay()?.items || []).find(x => x.id === id) || findItem(fullPlan, id))?.sets || null;
   // plan gives sets; the coach's next load gives kg × reps; otherwise last time's weights
   const itemsFor = day => (day?.items || []).map(e => {
     const c = coach(e.id), last = past(e.id).at(-1)?.sets || [];
-    if (isClimb(e.id)) return { id: e.id, sets: Array.from({ length: e.sets }, () => ({ kg: climbStart(e.id), reps: 0 })) };
+    const ss = e.ss ? { ss: true } : {};
+    if (isClimb(e.id)) return { id: e.id, ...ss, sets: Array.from({ length: e.sets }, () => ({ kg: climbStart(e.id), reps: 0 })) };
     // start from what you did last time; the suggestion is only used when you tap Use (or there's no last time)
-    return { id: e.id, sets: Array.from({ length: e.sets }, (_, j) => { const l = last[j] || last.at(-1);
+    // easy weeks always start from the lighter numbers; otherwise only if you asked for it to be filled in
+    if (c && !isTimed(e.id) && (c.easy || fullPlan.fill)) return { id: e.id, ...ss, sets: Array.from({ length: c.sets || e.sets }, () => ({ kg: c.kg, reps: c.reps })) };
+    return { id: e.id, ...ss, sets: Array.from({ length: e.sets }, (_, j) => { const l = last[j] || last.at(-1);
       return l ? { kg: l.kg ?? null, reps: l.reps ?? e.lo ?? e.reps } : c ? { kg: c.kg, reps: c.reps } : { kg: null, reps: e.lo || e.reps }; }) };
   });
   // start from: unsaved draft → what was already saved today → the suggested day → empty
@@ -114,7 +131,7 @@ export async function logScreen(user) {
   if (!draft) {
     const items = Object.entries(history)
       .filter(([, list]) => list.at(-1)?.date === today)
-      .map(([id, list]) => ({ id, fromSave: true, sets: list.at(-1).sets.map(s => ({ kg: s.kg, reps: s.reps })) }));
+      .map(([id, list]) => ({ id, fromSave: true, sets: [...(warmDays[0]?.warmups || []).filter(w => w.e === id).map(w => ({ kg: +w.kg, reps: w.reps, kind: 'warm' })), ...list.at(-1).sets.map(s => ({ ...s }))] }));
     if (items.length) draft = { items, saved: true, dayId: null };
     else draft = fullPlan.free ? { saved: false, dayId: null, items: [] } : { saved: false, dayId: suggested?.id || null, items: itemsFor(suggested) };
   }
@@ -126,7 +143,7 @@ export async function logScreen(user) {
     liveTimer = setTimeout(() => {
       const sets = {};
       for (const it of draft.items) {
-        const n = it.fromSave ? it.sets.length : it.sets.filter(s => s.done).length;
+        const n = workSets(it).filter(s => it.fromSave || s.done).length;
         if (n) sets[it.id] = (sets[it.id] || 0) + n;
       }
       const key = JSON.stringify([sets, lastTicked]);
@@ -141,11 +158,14 @@ export async function logScreen(user) {
   // (it.fold: true = you folded it, false = you opened it). Climbing never counts as finished on its own,
   // since attempts stay unticked.
   const exDone = it => !!it.fromSave || (!isClimb(it.id) && it.sets.length > 0 && it.sets.every(s => s.done));
+  // superset: it.ss joins an exercise to the one below it, and the two open and fold as a pair
+  const mateOf = i => (draft.items[i]?.ss && draft.items[i + 1] ? i + 1 : draft.items[i - 1]?.ss ? i - 1 : -1);
   const isOpen = (it, i) => {
     if (it.fold === true) return false;
     if (it.fold === false) return true;
     if (exDone(it)) return false;
-    return i === draft.items.findIndex(x => !exDone(x) && x.fold !== true);
+    const first = draft.items.findIndex(x => !exDone(x) && x.fold !== true);
+    return i === first || (first >= 0 && i === mateOf(first));
   };
   let foldedNow = null;
   // stopwatch for timed holds: tap ⏱ to start, tap again to stop; the seconds go into the set
@@ -164,57 +184,60 @@ export async function logScreen(user) {
     <p class="muted small">${t('Untick for an attempt you didn’t finish. Only topped climbs count on the rankings.', '未頂到就唔好剔。排名只計頂咗嘅線。')}</p>`;
 
   function draw() {
-    const nSets = draft.items.reduce((n, it) => n + it.sets.length, 0);
+    const nSets = draft.items.reduce((n, it) => n + workSets(it).length, 0);
+    const vol = draft.items.reduce((n, it) => n + volumeOf(it.id, workSets(it).filter(s => (s.done || it.fromSave) && s.kg > 0 && s.reps > 0)), 0);
     $app().innerHTML = `
       <header class="page-head"><div><h2>${t('Today’s workout', '今日訓練')}</h2>
         <p class="muted">${esc(fmtLongToday())}${draft.saved ? ` · ${t('saved, edit and save again', '已儲存，可以改完再儲')}` : ''}</p></div>
-        <div class="head-links"><a class="link" href="#/plan">${t('Days', '訓練日')} ›</a><a class="link" href="#/lib">${t('Library', '動作庫')} ›</a><a class="link" href="#/review">${t('Week', '一週')} ›</a></div></header>
-      ${reviewDue(user.id) ? `<a class="card review-due" href="#/review"><b>${t('Your weekly review is ready', '你嘅每週回顧準備好')}</b><span class="muted small">${t('See how the week went and what to lift next week', '睇吓呢個星期點，同下星期練幾重')} ›</span></a>` : ''}
+        <div class="head-links"><a class="link" href="#/plan">${t('Days', '訓練日')} ›</a><a class="link" href="#/lib">${t('Library', '動作庫')} ›</a></div></header>
       ${fullPlan.days.some(d => d.items.length) ? `<section class="pickday" aria-label="${t('Which workout today', '今日練邊樣')}">
         <div class="chips scroll">${fullPlan.days.filter(d => d.items.length).map(d => `<button data-pick="${d.id}" aria-pressed="${draft.dayId === d.id}" class="${draft.dayId === d.id ? 'on' : ''}">${esc(dayName(d))}${d === suggested ? ' <span class="sugg">★</span>' : ''}</button>`).join('')}
           <button data-pick="" aria-pressed="${!draft.dayId}" class="${draft.dayId ? '' : 'on'}">${t('Free workout', '自由訓練')}</button></div>
         ${pickMsg ? `<p class="muted small">${esc(pickMsg)}</p>` : suggested && !draft.saved && !fullPlan.free ? `<p class="muted small">★ ${esc(suggested.on.includes(weekday) ? t('Set for today', '今日嘅計劃') : t('Next in your rotation', '輪到呢個'))}</p>` : ''}
       </section>` : ''}
+      ${isEasyWeek(fullPlan.easy, today) ? `<div class="coach down easy-week"><p><b>${t('Easy week', '減量週')}</b> ${t('Half the sets, about 10% lighter. It won’t change your next weights.', '組數減半，重量減一成。唔會影響下次重量。')}</p><button class="ghost small-btn" id="skipEasy">${t('Train as usual', '照常練')}</button></div>` : ''}
       <label class="free-toggle"><input type="checkbox" id="freeMode" ${fullPlan.free ? 'checked' : ''}> <span>${t('I don’t follow a plan: always start with a free workout', '我冇固定課表：一開就係自由訓練')}</span></label>
       ${!draft.dayId ? (() => { const rec = recent().filter(id => !draft.items.some(it => it.id === id));
         return `<section class="recent-ex" aria-label="${t('Done recently', '最近做過')}">
           <p class="muted small">${draft.items.length ? t('Add more, done recently:', '再加，最近做過：') : t('Free workout: tap what you’re doing today, or add any exercise below.', '自由訓練：撳今日做緊嘅動作，或者喺下面加任何動作。')}</p>
           ${rec.length ? `<div class="chips scroll">${rec.map(id => `<button data-recent="${id}">+ ${esc(exName(id))}</button>`).join('')}</div>` : ''}</section>`; })() : ''}
-      <section class="card habits"><div class="card-head"><h3>${t('Today’s habits', '今日習慣')}</h3><span class="muted small">${habitsDone.size}/${habits.length} · +5 ${t('each', '分一個')}</span></div>
-        <div class="habit-grid">${habits.map(h => `<button class="habit ${habitsDone.has(h.id) ? 'on' : ''}" data-habit="${h.id}" aria-pressed="${habitsDone.has(h.id)}"><span class="hcheck">✓</span>${esc(h.label)}</button>`).join('')}</div></section>
-      ${draft.items.length ? `<p class="muted small save-line">${t(`${draft.items.length} exercise${draft.items.length === 1 ? '' : 's'} · ${nSets} set${nSets === 1 ? '' : 's'}`, `${draft.items.length} 個動作 · ${nSets} 組`)} · <span id="saveState" aria-live="polite">${saveStateText()}</span></p>` : ''}
+      ${draft.items.length ? `<p class="muted small save-line">${t(`${draft.items.length} exercise${draft.items.length === 1 ? '' : 's'} · ${nSets} set${nSets === 1 ? '' : 's'}`, `${draft.items.length} 個動作 · ${nSets} 組`)}${vol ? ` · ${Math.round(vol).toLocaleString()} kg` : ''} · <span id="saveState" aria-live="polite">${saveStateText()}</span></p>` : ''}
       ${draft.items.map((it, i) => {
         const last = past(it.id).at(-1);
         const head = it.extra && !draft.items[i - 1]?.extra ? `<p class="ex-extra-head">${t('Already done today (not in this day)', '今日已做（唔屬於呢日）')}</p>` : '';
-        const done = exDone(it), nDone = it.sets.filter(s => s.done).length;
+        const done = exDone(it), work = workSets(it), nDone = work.filter(s => s.done).length, mate = mateOf(i);
+        const pair = mate >= 0 ? ' ss' : '';
         if (!isOpen(it, i)) {
           // folded (FitTrack style): one line, tap to open
-          const right = done ? setsText(it.sets.filter(s => s.done || it.fromSave), it.id) : nDone ? t(`${nDone}/${it.sets.length} sets`, `${nDone}/${it.sets.length} 組`) : t(`${it.sets.length} set${it.sets.length === 1 ? '' : 's'}`, `${it.sets.length} 組`);
-          return `${head}<section class="card ex folded ${done ? 'is-done' : ''}${it.extra ? ' extra' : ''}" data-i="${i}">
+          const right = done ? (work.length ? setsText(work, it.id) : t('Warm-up only', '淨係熱身')) : nDone ? t(`${nDone}/${work.length} sets`, `${nDone}/${work.length} 組`) : t(`${work.length} set${work.length === 1 ? '' : 's'}`, `${work.length} 組`);
+          return `${head}<section class="card ex folded ${done ? 'is-done' : ''}${pair}${it.extra ? ' extra' : ''}" data-i="${i}">
             <button class="ex-fold" data-act="fold" aria-expanded="false" aria-label="${esc(`${exName(it.id)}: ${done ? t('done', '完成') : right}. ${t('Open', '打開')}`)}">
               <span class="ex-badge" aria-hidden="true">${done ? '✓' : i + 1}</span>
               <span class="ex-fold-t"><b>${esc(exName(it.id))}</b><small>${esc(right)}</small></span>
               <span class="chev" aria-hidden="true">›</span></button></section>`;
         }
-        return `${head}<section class="card ex open${done ? ' is-done' : ''}${it.extra ? ' extra' : ''}" data-i="${i}">
+        return `${head}<section class="card ex open${done ? ' is-done' : ''}${pair}${it.extra ? ' extra' : ''}" data-i="${i}">
+          ${it.ss && mate > i ? `<p class="ss-note">${t(`Superset: alternate with ${esc(exName(draft.items[mate].id))}`, `超級組：同${esc(exName(draft.items[mate].id))}輪住做`)}</p>` : ''}
           <div class="ex-head"><button class="ghost chev-btn" data-act="fold" aria-expanded="true" aria-label="${t('Fold', '收埋')} ${esc(exName(it.id))}"><span class="chev down" aria-hidden="true">›</span></button><button class="ex-name" data-open="${it.id}"><h3>${esc(exName(it.id))}</h3><span class="muted">${isClimb(it.id) ? `${t('One row per climb', '每條線一行')} · ${t('progress', '進度')}` : EX[it.id]?.custom ? `${isTimed(it.id) ? t('Timed hold', '計時動作') : t('Your own', '自己加')} · ${t('progress', '進度')}` : `${esc(exSub(it.id))} · ${t('how to', '教學')}`} ›</span></button>
-            <button class="ghost x" data-act="drop" aria-label="${t('Remove', '移除')} ${esc(exName(it.id))}">✕</button></div>
+            <button class="ghost x" data-act="more" aria-label="${t('Note and options', '筆記同選項')}: ${esc(exName(it.id))}">⋯</button></div>
+          ${notes[it.id] ? `<button class="ex-note" data-act="more">${esc(notes[it.id])}</button>` : ''}
           <p class="muted last">${last ? `${t('Last time', '上次')} (${esc(fmtDay(last.date))}): ${esc(setsText(last.sets, it.id))}` : t('First time logging this', '第一次記錄呢個動作')}</p>
-          ${(() => { const c = coach(it.id); return c ? `<div class="coach ${c.kind}"><p><b>${t('Next', '下次')}: ${c.kg ? kg(c.kg) + ' × ' : ''}${c.reps}${isTimed(it.id) ? 's' : ''}</b> ${esc(t(c.en, c.zh))}</p>
-            ${last && it.sets.length && it.sets.every(x => +x.kg === +c.kg && +x.reps === +c.reps)
+          ${(() => { const c = coach(it.id); return c ? `<div class="coach ${c.kind}"><p><b>${t('Next', '下次')}: ${c.kg ? kg(c.kg) + ' × ' : ''}${c.reps}${isTimed(it.id) ? 's' : ''}${c.sets ? t(` · ${c.sets} sets`, ` · ${c.sets} 組`) : ''}</b> ${esc(t(c.en, c.zh))}</p>
+            ${last && work.length && work.every(x => +x.kg === +c.kg && +x.reps === +c.reps)
               ? `<button class="ghost small-btn" data-act="uselast">${t('Undo', '還原')}</button>`
               : `<button class="ghost small-btn" data-act="usecoach">${t('Use', '套用')}</button>`}</div>` : ''; })()}
           ${isClimb(it.id) ? climbRows(it, i) : `<div class="sets">
             <div class="set head"><span>${t('Set', '組')}</span><span>kg</span><span>${isTimed(it.id) ? t('Seconds', '秒數') : t('Reps', '次數')}</span><span>${t('Done', '完成')}</span><span></span></div>
-            ${it.sets.map((s, j) => `<div class="set ${s.done ? 'done' : ''}" data-j="${j}"><span>${j + 1}</span>
+            ${it.sets.map((s, j) => `<div class="set ${s.done ? 'done' : ''}" data-j="${j}"><button class="set-n ${s.kind || ''}" data-act="kind" aria-label="${t(`Set ${j + 1}: ${KINDS[s.kind || ''][0]}. Change`, `第 ${j + 1} 組：${KINDS[s.kind || ''][1]}。撳嚟改`)}">${s.kind ? t(...MARK[s.kind]) : it.sets.slice(0, j + 1).filter(x => !x.kind).length}</button>
               <input inputmode="decimal" aria-label="${t(`Set ${j + 1} kg`, `第 ${j + 1} 組 kg`)}" value="${s.kg ?? ''}" data-f="kg">
               ${isTimed(it.id) ? `<span class="hold-cell"><input inputmode="numeric" aria-label="${t(`Set ${j + 1} seconds`, `第 ${j + 1} 組秒數`)}" value="${s.reps ?? ''}" data-f="reps" placeholder="s">
                 <button class="hold ${hold && hold.i === i && hold.j === j ? 'on' : ''}" data-act="hold" aria-label="${hold && hold.i === i && hold.j === j ? t('Stop the hold timer', '停計時') : t(`Time set ${j + 1}`, `第 ${j + 1} 組計時`)}">${hold && hold.i === i && hold.j === j ? holdSecs() + 's' : '⏱'}</button></span>`
               : `<input inputmode="numeric" aria-label="${t(`Set ${j + 1} reps`, `第 ${j + 1} 組次數`)}" value="${s.reps ?? ''}" data-f="reps">`}
               <button class="tick ${s.done ? 'on' : ''}" data-act="tick" aria-pressed="${!!s.done}" aria-label="${t(`Set ${j + 1} done, start rest`, `第 ${j + 1} 組完成，開始休息`)}">✓</button>
-              <button class="ghost x" data-act="unset" aria-label="${t(`Remove set ${j + 1}`, `移除第 ${j + 1} 組`)}">✕</button></div>`).join('')}
+              <button class="ghost x" data-act="unset" aria-label="${t(`Remove set ${j + 1}`, `移除第 ${j + 1} 組`)}">✕</button>${s.rir != null ? `<small class="rir muted">${s.rir === 3 ? t('3 or more left', '仲做到 3 下以上') : t(`${s.rir} left`, `仲做到 ${s.rir} 下`)}</small>` : ''}</div>`).join('')}
           </div>`}
-          <button class="ghost" data-act="addset">+ ${isClimb(it.id) ? t('Climb', '加一條線') : t('Set', '加一組')}</button>
+          <div class="row"><button class="ghost" data-act="addset">+ ${isClimb(it.id) ? t('Climb', '加一條線') : t('Set', '加一組')}</button>
+            ${isClimb(it.id) || it.sets.some(s => s.kind === 'warm') ? '' : `<button class="ghost" data-act="addwarm">+ ${t('Warm-up', '熱身組')}</button>`}</div>
         </section>`;
       }).join('')}
       ${draft.items.length ? '' : `<section class="card empty"><p>${t('Nothing logged today yet.', '今日仲未記錄。')}</p><p class="muted">${t('Add your first exercise. Last time’s numbers fill in for you.', '加第一個動作，上次嘅數字會自動填好。')}</p></section>`}
@@ -246,14 +269,20 @@ export async function logScreen(user) {
       });
       card.querySelectorAll('[data-act]').forEach(b => b.onclick = () => {
         const act = b.dataset.act;
-        if (act === 'drop') draft.items.splice(+card.dataset.i, 1);
+        if (act === 'more') return optionsSheet(+card.dataset.i);
+        if (act === 'kind') return setSheet(it, +b.closest('.set').dataset.j);
+        if (act === 'addwarm') { const k = +it.sets[0]?.kg || 0; it.sets.unshift({ kg: k ? Math.round(k * 0.5 / 2.5) * 2.5 : null, reps: isTimed(it.id) ? 10 : 8, kind: 'warm', ...(it.fromSave ? { done: true } : {}) }); }
         if (act === 'addset') { const l = it.sets.at(-1) || {}; it.sets.push(isClimb(it.id) ? { kg: l.kg ?? climbStart(it.id), reps: 0 } : { kg: l.kg ?? null, reps: l.reps ?? null }); }
         if (act === 'top') { const j = +b.closest('.set').dataset.j, x = it.sets[j]; x.reps = x.reps >= 1 ? 0 : 1; x.done = x.reps >= 1; if (x.done) lastTicked = it.id; if (x.done) popAfter(`.ex[data-i="${card.dataset.i}"] .set[data-j="${j}"] .tick`, 1.2); }
         if (act === 'unset') it.sets.splice(+b.closest('.set').dataset.j, 1);
         if (act === 'fold') { it.fold = isOpen(it, +card.dataset.i); }
         if (act === 'tick') {
           const j = +b.closest('.set').dataset.j, x = it.sets[j]; x.done = !x.done;
-          if (x.done) { lastTicked = it.id; startRest(restSec); popAfter(`.ex[data-i="${card.dataset.i}"] .set[data-j="${j}"] .tick`, 1.2); }
+          const mi = mateOf(+card.dataset.i), ms = mi >= 0 ? draft.items[mi].sets[j] : null, next = it.sets[j + 1];
+          if (x.done && ms && !ms.done && !draft.items[mi].fromSave) { stopRest(); toast(t(`No rest: ${exName(draft.items[mi].id)} now`, `唔使休息，即刻做${exName(draft.items[mi].id)}`)); }
+          else if (x.done && next?.kind === 'drop' && !next.done) { stopRest(); toast(t('Drop the weight and go again', '減重量，即刻再做')); }
+          else if (x.done) startRest(restSec);
+          if (x.done) { lastTicked = it.id; popAfter(`.ex[data-i="${card.dataset.i}"] .set[data-j="${j}"] .tick`, 1.2); }
           // last set ticked: this one folds and the next unfinished one opens
           if (x.done && exDone(it)) { delete it.fold; foldedNow = +card.dataset.i; }
         }
@@ -264,9 +293,9 @@ export async function logScreen(user) {
             if (exDone(it)) { delete it.fold; foldedNow = +card.dataset.i; }
           } else { stopHold(); hold = { i: +card.dataset.i, j, t0: Date.now() }; holdTick = setInterval(() => { const el = $app().querySelector('.hold.on'); if (el) el.textContent = holdSecs() + 's'; else stopHold(); }, 250); }
         }
-        if (act === 'usecoach') { const c = coach(it.id); if (c) it.sets.forEach(x => { x.kg = c.kg; x.reps = c.reps; }); }
+        if (act === 'usecoach') { const c = coach(it.id); if (c) { const w = workSets(it); while (c.sets && w.length < c.sets) { const x = {}; it.sets.push(x); w.push(x); } while (c.easy && w.length > c.sets && !w.at(-1).done) it.sets.splice(it.sets.indexOf(w.pop()), 1); w.forEach(x => { if (!x.done) { x.kg = c.kg; x.reps = c.reps; } }); } }
         // back to what you did last time
-        if (act === 'uselast') { const l = past(it.id).at(-1)?.sets || []; if (l.length) it.sets.forEach((x, j) => { const s = l[j] || l.at(-1); x.kg = s.kg; x.reps = s.reps; }); }
+        if (act === 'uselast') { const l = past(it.id).at(-1)?.sets || []; if (l.length) workSets(it).forEach((x, j) => { const s = l[j] || l.at(-1); x.kg = s.kg; x.reps = s.reps; }); }
         keep(); draw();
         if (act === 'fold' && !it.fold) $app().querySelector(`.ex[data-i="${card.dataset.i}"]`)?.scrollIntoView({ block: 'nearest' });
         // after a fold, bring the next open exercise into view
@@ -278,17 +307,19 @@ export async function logScreen(user) {
       });
     });
     $app().querySelectorAll('[data-open]').forEach(b => b.onclick = () => openExercise(user, b.dataset.open, 'how'));
-    $app().querySelectorAll('[data-habit]').forEach(b => b.onclick = async () => {
-      const id = b.dataset.habit, on = !habitsDone.has(id);
-      on ? habitsDone.add(id) : habitsDone.delete(id); draw(); popAfter(`[data-habit="${id}"] .hcheck`, 1.3);
-      try { await api.setHabit(user.id, id, on); } catch (err) { on ? habitsDone.delete(id) : habitsDone.add(id); draw(); showError(err); }
-    });
     const addEx = id => {
       const last = past(id).at(-1);
       if (isClimb(id)) draft.items.push({ id, sets: [{ kg: climbStart(id), reps: 0 }] });
       else draft.items.push({ id, sets: last ? last.sets.map(s => ({ kg: s.kg, reps: s.reps })) : [{ kg: null, reps: null }] });
       keep(); draw();
     };
+    $app().querySelector('#skipEasy')?.addEventListener('click', async () => {
+      fullPlan.easy.skip = [...(fullPlan.easy.skip || []), easyMonday(today)];
+      try { await api.savePlan(user.id, cleanPlan(fullPlan)); } catch (err) { return showError(err); }
+      // nothing done yet: put the normal numbers back
+      if (!draft.items.some(it => it.fromSave || it.sets.some(s => s.done))) { draft = { ...draft, items: itemsFor(pickedDay()) }; keep(); }
+      draw();
+    });
     $app().querySelector('#addex').onclick = () => picker(addEx);
     $app().querySelectorAll('[data-recent]').forEach(b => b.onclick = () => { addEx(b.dataset.recent); popAfter(`.ex:last-of-type`); });
     $app().querySelector('#freeMode').onchange = async e => {
@@ -301,11 +332,55 @@ export async function logScreen(user) {
     };
   }
 
+  // what kind of set this is, how many reps you had left, and the plates for each side
+  function setSheet(it, j) {
+    const s = it.sets[j], box = document.createElement('div'); box.className = 'sheet';
+    const paint = () => {
+      const pl = platesFor(it.id, +s.kg), rir = !s.kind || s.kind === 'drop';
+      box.innerHTML = `<div class="sheet-in" role="dialog" aria-label="${t(`Set ${j + 1}`, `第 ${j + 1} 組`)}"><div class="ex-head"><h3>${t(`Set ${j + 1}`, `第 ${j + 1} 組`)}</h3><button class="ghost x" data-close aria-label="${t('Close', '關閉')}">✕</button></div>
+        <div class="kinds">${Object.entries(KINDS).map(([k, x]) => `<button data-kind="${k}" class="${(s.kind || '') === k ? 'on' : ''}" aria-pressed="${(s.kind || '') === k}"><b>${t(x[0], x[1])}</b><small>${t(x[2], x[3])}</small></button>`).join('')}</div>
+        ${rir && !isTimed(it.id) ? `<div><p><b>${t('How many more could you do?', '仲做到幾多下？')}</b> <span class="muted small">${t('optional', '可以唔填')}</span></p>
+          <div class="seg four">${[0, 1, 2, 3].map(n => `<button data-rir="${n}" class="${s.rir === n ? 'on' : ''}" aria-pressed="${s.rir === n}">${n === 3 ? '3+' : n}</button>`).join('')}</div></div>` : ''}
+        ${pl ? `<p><b>${t('Each side', '每邊鐵片')}: ${pl}</b><br><span class="muted small">${t('On a 20 kg bar', '以 20 kg 槓計')}</span></p>` : ''}</div>`;
+      box.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { s.kind = b.dataset.kind || undefined; if (s.kind === 'warm' || s.kind === 'fail') delete s.rir; keep(); draw(); paint(); });
+      box.querySelectorAll('[data-rir]').forEach(b => b.onclick = () => { const n = +b.dataset.rir; if (s.rir === n) delete s.rir; else s.rir = n; keep(); draw(); paint(); });
+    };
+    box.addEventListener('click', e => { if (e.target === box || e.target.closest('[data-close]')) box.remove(); });
+    paint(); document.body.append(box);
+  }
+  // the ⋯ on an exercise: a note that comes back every time, supersets, and taking it off the list
+  function optionsSheet(i) {
+    const it = draft.items[i], below = draft.items[i + 1], box = document.createElement('div'); box.className = 'sheet';
+    // pairs only: not with something already in another pair
+    const can = it.ss || (below && !isClimb(it.id) && !isClimb(below.id) && mateOf(i) < 0 && mateOf(i + 1) < 0);
+    box.innerHTML = `<form class="sheet-in" role="dialog" aria-label="${esc(exName(it.id))}"><div class="ex-head"><h3>${esc(exName(it.id))}</h3><button type="button" class="ghost x" data-close aria-label="${t('Close', '關閉')}">✕</button></div>
+      <label class="field">${t('Note (you see it every time)', '筆記（每次做都會見到）')}<input id="exNote" maxlength="200" value="${esc(notes[it.id] || '')}" placeholder="${t('e.g. seat on 4', '例如：座椅較 4 格')}" autocomplete="off"></label>
+      <button>${t('Save note', '儲存筆記')}</button>
+      ${can ? `<button type="button" class="ghost" id="ssBtn">${it.ss ? t('Undo the superset', '取消超級組') : t(`Superset with ${esc(exName(below.id))}`, `同「${esc(exName(below.id))}」做超級組`)}</button>` : ''}
+      ${canRule(it.id) ? `<button type="button" class="ghost" id="ruleBtn">${t('How the next weight is worked out', '下次重量點計')}</button>` : ''}
+      <button type="button" class="ghost danger" id="dropEx">${t('Take it off today', '今日唔做，移除')}</button></form>`;
+    box.addEventListener('click', e => { if (e.target === box || e.target.closest('[data-close]')) box.remove(); });
+    box.querySelector('form').onsubmit = async e => {
+      e.preventDefault(); const v = box.querySelector('#exNote').value.trim(), btn = box.querySelector('button:not([type])'); btn.disabled = true;
+      try { await api.setExerciseNote(user.id, it.id, v); if (v) notes[it.id] = v; else delete notes[it.id]; box.remove(); draw(); } catch (err) { btn.disabled = false; toast(err.message); }
+    };
+    box.querySelector('#ssBtn')?.addEventListener('click', () => {
+      it.ss = !it.ss; if (!it.ss) delete it.ss;
+      // in a workout day, remember it for next time
+      const list = pickedDay()?.items, k = list ? list.findIndex(x => x.id === it.id) : -1;
+      if (k >= 0 && list[k + 1]?.id === below?.id) { if (it.ss) list[k].ss = true; else delete list[k].ss; api.savePlan(user.id, cleanPlan(fullPlan)).catch(showError); }
+      box.remove(); keep(); draw();
+    });
+    box.querySelector('#ruleBtn')?.addEventListener('click', () => { box.remove(); ruleSheet(user, it.id, exName(it.id), fullPlan, planRange(it.id), draw); });
+    box.querySelector('#dropEx').onclick = () => { if (draft.items[i - 1]) delete draft.items[i - 1].ss; draft.items.splice(i, 1); box.remove(); keep(); draw(); };
+    document.body.append(box);
+  }
+
   // ---- saving: automatic. A few seconds after you tick (or change) sets, today's ticked sets are
   // written to the database (replacing today's record, so saving again is harmless). Unticked rows
   // stay on this phone only; climbing rows count once ticked or once you've picked their grade.
   function rowsToSave() {
-    const rows = [];
+    const rows = [], warm = [];
     for (const it of draft.items) {
       let n = 0;
       for (const s of it.sets) {
@@ -313,10 +388,11 @@ export async function logScreen(user) {
         if (!counts) continue;
         if (isClimb(it.id) ? s.kg == null : !(s.reps >= 1) && !(s.kg > 0)) continue;
         if (!(+s.kg >= 0) || !(Number.isInteger(+s.reps) && +s.reps >= 0)) return { bad: it.id };
-        rows.push({ exercise_id: it.id, set_no: ++n, weight_kg: +s.kg || 0, reps: +s.reps });
+        if (s.kind === 'warm') { warm.push({ e: it.id, kg: +s.kg || 0, reps: +s.reps }); continue; }
+        rows.push({ exercise_id: it.id, set_no: ++n, weight_kg: +s.kg || 0, reps: +s.reps, kind: s.kind || null, rir: s.rir ?? null });
       }
     }
-    return { rows };
+    return { rows, warm };
   }
   let saveTimer = 0, saving = false, again = false, lastSaved = draft.savedKey || null;
   const announced = new Set(draft.announced || []);
@@ -331,14 +407,14 @@ export async function logScreen(user) {
   function autosave(delay = 2500) { clearTimeout(saveTimer); saveTimer = setTimeout(doSave, delay); }
   async function doSave() {
     if (saving) { again = true; return; }
-    const { rows, bad } = rowsToSave();
+    const { rows, warm, bad } = rowsToSave();
     if (bad) { showState('bad'); return; }
-    const key = JSON.stringify(rows);
+    const key = JSON.stringify([rows, warm]);
     if (key === lastSaved) return showState('idle');
     if (!rows.length && !lastSaved) return;              // nothing ticked yet: don't make an empty workout
     saving = true; showState('saving');
     try {
-      await api.saveWorkout(user.id, rows);
+      await api.saveWorkout(user.id, rows, warm);
       lastSaved = key; draft.savedKey = key;
       // new bests, once each
       const prs = [...new Set(rows.map(r => r.exercise_id))]
@@ -357,8 +433,8 @@ export async function logScreen(user) {
       repPrs.forEach(p => announced.add(`rep:${p.id}:${p.kg}x${p.reps}`));
       draft.announced = [...announced];
       saveDraft(user.id, draft);
-      if (repPrs.length && !prs.length) toast(t(`Rep PR: ${repPrs.map(p => `${exName(p.id)} ${kg(p.kg)} × ${p.reps}`).join(', ')} 💪 +10 💧`, `次數 PR：${repPrs.map(p => `${exName(p.id)} ${kg(p.kg)} × ${p.reps}`).join('、')} 💪 +10 💧`));
-      if (prs.length) toast(t(`New PR: ${prs.map(p => `${exName(p.id)} ${amt(p.id, p.now)}`).join(', ')} 🏆 +${prs.length * 10} 💧`, `破咗 PR：${prs.map(p => `${exName(p.id)} ${amt(p.id, p.now)}`).join('、')} 🏆 +${prs.length * 10} 💧`));
+      if (repPrs.length && !prs.length) toast(t(`Rep PR: ${repPrs.map(p => `${exName(p.id)} ${kg(p.kg)} × ${p.reps}`).join(', ')} 💪${gameOn() ? ' +10 💧' : ''}`, `次數 PR：${repPrs.map(p => `${exName(p.id)} ${kg(p.kg)} × ${p.reps}`).join('、')} 💪${gameOn() ? ' +10 💧' : ''}`));
+      if (prs.length) toast(t(`New PR: ${prs.map(p => `${exName(p.id)} ${amt(p.id, p.now)}`).join(', ')} 🏆${gameOn() ? ` +${prs.length * 10} 💧` : ''}`, `破咗 PR：${prs.map(p => `${exName(p.id)} ${amt(p.id, p.now)}`).join('、')} 🏆${gameOn() ? ` +${prs.length * 10} 💧` : ''}`));
       showState('idle');
     } catch { showState('offline'); clearTimeout(saveTimer); saveTimer = setTimeout(doSave, 20000); }
     saving = false;
@@ -423,22 +499,17 @@ export function spark(values, label) {
     ${xy.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="var(--accent)"/>`).join('')}</svg>`;
 }
 
+// a groupmate's lifts (your own are on the Progress tab, progress.js)
 export async function progressScreen(user, who) {
-  const uid = who === 'me' ? user.id : who;
-  const mineP = uid === user.id, weekStart = api.ukWeekStart();
-  const [profile, rows, habitRows, ciDays] = await Promise.all([api.getProfile(uid), api.liftHistory(uid),
-    mineP ? api.habitTicks(uid, '2000-01-01') : [], mineP ? api.checkinDates(uid) : []]);
+  const uid = who, weekStart = api.ukWeekStart();
+  const [profile, rows] = await Promise.all([api.getProfile(uid), api.liftHistory(uid)]);
   const sessions = bySession(rows);
   const order = Object.keys(sessions).sort((a, b) => sessions[b].at(-1).date.localeCompare(sessions[a].at(-1).date));
-  const mine = uid === user.id;
   const total = BIG_FOUR.reduce((s, id) => s + prOf(sessions[id] || []).kg, 0);
   const days = new Set(rows.map(r => r.performed_on)).size;
   $app().innerHTML = `
-    <header class="page-head"><div><h2>${mine ? t('Your progress', '你嘅進度') : t(`${esc(profile.display_name)}’s progress`, `${esc(profile.display_name)} 嘅進度`)}</h2>
-      <p class="muted">${t(`${days} workout${days === 1 ? '' : 's'} logged`, `記錄咗 ${days} 次訓練`)}</p></div>
-      ${mine ? `<a class="link" href="#/me">${t('Me', '我')} ›</a>` : ''}</header>
-    ${mine ? `<a class="big" href="#/log">${t('Log today’s workout', '記錄今日訓練')}</a>` : ''}
-    ${mine ? levelCardHtml(points(rows, habitRows, ciDays, weekStart), weekStart) : ''}
+    <header class="page-head"><div><h2>${t(`${esc(profile.display_name)}’s progress`, `${esc(profile.display_name)} 嘅進度`)}</h2>
+      <p class="muted">${t(`${days} workout${days === 1 ? '' : 's'} logged`, `記錄咗 ${days} 次訓練`)}</p></div></header>
     <section class="card" id="teamCard" hidden></section>
     ${coverageHtml(coverage(rows, weekStart))}
     <section class="card"><h3>${t('Personal bests', '個人最佳')}</h3>
@@ -451,8 +522,8 @@ export async function progressScreen(user, who) {
           <div class="pr"><span class="muted">${isClimb(id) ? t('Hardest', '最難') : 'PR'}</span><b>${pr.kg || (isClimb(id) && pr.date) ? amt(id, pr.kg) : '—'}</b></div></div>
         ${spark(series, isClimb(id) ? t(`Hardest topped per session, ${vGrade(series[0])} to ${vGrade(series.at(-1))}`, `每次頂到最難，由 ${vGrade(series[0])} 到 ${vGrade(series.at(-1))}`) : t(`Best set per session, ${kg(series[0])} to ${kg(series.at(-1))}`, `每次最重一組，由 ${kg(series[0])} 到 ${kg(series.at(-1))}`))}
         <p class="muted">${t('Last', '上次')} (${esc(fmtDay(last.date))}): ${esc(setsText(last.sets, id))} · ${t(`${list.length} session${list.length === 1 ? '' : 's'}`, `${list.length} 次`)}</p></section>`;
-    }).join('') : `<section class="card empty"><p class="muted">${mine ? t('Nothing logged yet. Log your first workout.', '仲未有記錄，記低你第一次訓練啦。') : t('Nothing logged yet.', '仲未有記錄。')}</p></section>`}`;
+    }).join('') : `<section class="card empty"><p class="muted">${t('Nothing logged yet.', '仲未有記錄。')}</p></section>`}`;
   $app().querySelectorAll('[data-open]').forEach(b => b.onclick = () => openExercise(user, b.dataset.open, 'prog', uid));
-  const tc = $app().querySelector('#teamCard'); if (tc) mountTeamCard(tc, uid, mine);
+  const tc = $app().querySelector('#teamCard'); if (tc && gameOn()) mountTeamCard(tc, uid, false);
 }
 

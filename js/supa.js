@@ -279,15 +279,47 @@ export async function deleteCheckin(row) {
 // Calendar day in the UK, e.g. "2026-11-11" (one workout per person per day)
 export const ukToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
 
-// rows: [{exercise_id, set_no, weight_kg, reps}] — replaces whatever was saved for today
-export async function saveWorkout(userId, rows) {
-  const w = must(await sb.from('workouts')
-    .upsert({ user_id: userId, performed_on: ukToday() }, { onConflict: 'user_id,performed_on' })
-    .select('id').single());
+// rows: [{exercise_id, set_no, weight_kg, reps, kind?, rir?}] — replaces whatever was saved for today.
+// warm: [{e, kg, reps}] warm-up sets, kept on the workout itself so nothing ever counts them.
+// Until the database has migration 070 the new fields are left out rather than failing the save.
+const isOld = e => e?.code === 'PGRST204' || e?.code === '42703';
+export async function saveWorkout(userId, rows, warm = []) {
+  const up = extra => sb.from('workouts').upsert({ user_id: userId, performed_on: ukToday(), ...extra }, { onConflict: 'user_id,performed_on' }).select('id').single();
+  let r = await up({ warmups: warm });
+  if (isOld(r.error)) r = await up({});
+  const w = must(r);
   must(await sb.from('workout_sets').delete().eq('workout_id', w.id));
-  if (rows.length) must(await sb.from('workout_sets').insert(rows.map(r => ({ ...r, workout_id: w.id }))));
+  if (rows.length) {
+    const put = list => sb.from('workout_sets').insert(list.map(x => ({ ...x, workout_id: w.id })));
+    let s = await put(rows);
+    if (isOld(s.error)) s = await put(rows.map(({ kind, rir, ...x }) => x));
+    must(s);
+  }
   return w.id;
 }
+// your days with warm-up sets: [{ performed_on, warmups: [{e, kg, reps}] }]
+export const warmups = (userId, day = null) => { let q = sb.from('workouts').select('performed_on, warmups').eq('user_id', userId); if (day) q = q.eq('performed_on', day); return q.then(must).then(r => r.filter(x => x.warmups?.length)); };
+// private notes per exercise: { exerciseId: text }
+export const exerciseNotes = userId => sb.from('exercise_notes').select('exercise_id, note').eq('user_id', userId).then(must).then(r => Object.fromEntries(r.map(x => [x.exercise_id, x.note])));
+export const setExerciseNote = (userId, exercise_id, note) => (note
+  ? sb.from('exercise_notes').upsert({ user_id: userId, exercise_id, note, updated_at: new Date().toISOString() }, { onConflict: 'user_id,exercise_id' })
+  : sb.from('exercise_notes').delete().match({ user_id: userId, exercise_id })).then(must);
+// body measurements (cm) and progress photos: always private
+export const measures = userId => sb.from('body_measures').select('part, logged_on, cm').eq('user_id', userId).order('logged_on').then(must);
+export const logMeasure = (userId, part, cm) => sb.from('body_measures').upsert({ user_id: userId, part, logged_on: ukToday(), cm }, { onConflict: 'user_id,part,logged_on' }).then(must);
+export const progressPhotos = userId => sb.from('progress_photos').select('id, path, taken_on, created_at').eq('user_id', userId).order('taken_on').order('created_at').then(must);
+export async function progressLinks(paths) {
+  if (!paths.length) return {};
+  return Object.fromEntries(must(await sb.storage.from('progress').createSignedUrls(paths, 3600)).filter(s => s.signedUrl).map(s => [s.path, s.signedUrl]));
+}
+export async function addProgressPhoto(userId, blob) {
+  const path = `${userId}/${crypto.randomUUID()}.jpg`, bucket = sb.storage.from('progress');
+  must(await bucket.upload(path, blob, { contentType: 'image/jpeg', upsert: false }));
+  const { error } = await sb.from('progress_photos').insert({ user_id: userId, path, taken_on: ukToday() });
+  if (error) { await bucket.remove([path]); throw error; }
+}
+// the file goes first: if that fails the photo is still listed and can be deleted again
+export async function deleteProgressPhoto(p) { must(await sb.storage.from('progress').remove([p.path])); must(await sb.from('progress_photos').delete().eq('id', p.id)); }
 // every set of one person (you or a groupmate), oldest first
 export const liftHistory = userId => sb.rpc('lift_history', { p_user: userId }).then(must);
 // heaviest set per member for the four PB-board lifts
@@ -360,11 +392,6 @@ export const setCardio = (userId, kind, minutes) =>
 export const dropCardio = (userId, kind) => sb.from('cardio_logs').delete().match({ user_id: userId, performed_on: ukToday(), kind }).then(must);
 export const upsertCardio = rows => sb.from('cardio_logs').upsert(rows, { onConflict: 'user_id,performed_on,kind', ignoreDuplicates: true }).then(must);
 
-// ---------- habits (private) + check-in dates for points ----------
-export const habitTicks = (userId, from) => sb.from('habit_ticks').select('day, habit').eq('user_id', userId).gte('day', from).then(must);
-export const setHabit = (userId, habit, on) => on
-  ? sb.from('habit_ticks').upsert({ user_id: userId, day: ukToday(), habit }, { onConflict: 'user_id,day,habit', ignoreDuplicates: true }).then(must)
-  : sb.from('habit_ticks').delete().match({ user_id: userId, day: ukToday(), habit }).then(must);
 export const checkinDates = userId => sb.from('checkins').select('created_at').eq('user_id', userId).then(must).then(r => r.map(x => ukDayOf(x.created_at)));
 // Monday of the current UK week, "YYYY-MM-DD"
 export function ukWeekStart() {

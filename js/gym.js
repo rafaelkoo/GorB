@@ -1,6 +1,7 @@
 // "In the gym today": everyone in the group as their pixel avatar. Checked in today → at the
 // equipment for what they did most (a squat rack for squats, the wall for climbing…). Not yet →
 // dozing on the rest bench. Plus the avatar editor for the Me page.
+import { gameOn } from './gamestate.js';
 import * as api from './supa.js';
 import { t, getLang } from './i18n.js';
 import { esc, showError, toast } from './ui.js';
@@ -74,7 +75,7 @@ async function doSummon(p, groupId) {
   if (r === 'sent' || r === 'already_sent') sent.ids.add(p.id);
   return r;
 }
-const summonedText = name => t(`✓ ${name} summoned today. If they come within 24 h, you both get 15 💧`, `✓ 今日已經召喚咗 ${name}。佢 24 個鐘內嚟，你哋兩個都有 15 💧`);
+const summonedText = name => !gameOn() ? t(`✓ ${name} summoned today`, `✓ 今日已經召喚咗 ${name}`) : t(`✓ ${name} summoned today. If they come within 24 h, you both get 15 💧`, `✓ 今日已經召喚咗 ${name}。佢 24 個鐘內嚟，你哋兩個都有 15 💧`);
 
 export function wireTodayStrip(el, groupId, rows = [], user = null) {
   const b = el.querySelector('#summonOpen'); if (!b) return;
@@ -87,7 +88,7 @@ export function wireTodayStrip(el, groupId, rows = [], user = null) {
     const draw = () => { box.querySelector('.sm-list').innerHTML = out.map(row).join(''); wire(); };
     box.innerHTML = `<div class="sheet-in" role="dialog" aria-label="${t('Summon to the gym', '召喚去 gym')}">
       <h3>📣 ${t('Summon to the gym', '召喚去 gym')}</h3>
-      <p class="muted small">${t('Summon as many as you like, once each a day. Anyone who comes within 24 hours gets you both 15 💧.', '想召喚幾多個都得，每人每日一次。邊個 24 個鐘內嚟，你哋兩個都有 15 💧。')}</p>
+      <p class="muted small">${!gameOn() ? t('Summon as many as you like, once each a day.', '想召喚幾多個都得，每人每日一次。') : t('Summon as many as you like, once each a day. Anyone who comes within 24 hours gets you both 15 💧.', '想召喚幾多個都得，每人每日一次。邊個 24 個鐘內嚟，你哋兩個都有 15 💧。')}</p>
       <ul class="sm-list"></ul><button type="button" class="ghost" data-close>${t('Done', '完成')}</button></div>`;
     const wire = () => box.querySelectorAll('[data-sm]').forEach(x => x.onclick = async () => {
       const p = out.find(q => q.id === x.dataset.sm); x.disabled = true;
@@ -110,11 +111,10 @@ export function wireTodayStrip(el, groupId, rows = [], user = null) {
 }
 
 export function gymCardHtml() {
-  return `<section class="card gym-card" id="gymCard">
-    <div class="card-head"><h3>${t('In the gym today', '今日喺 gym')}</h3><a class="link" href="#/me">${t('My character', '我嘅角色')} ›</a></div>
+  return `<div class="gym-card" id="gymCard">
     <div class="gym-wrap"><canvas id="gymCanvas" role="img" aria-label="${t('Loading the gym…', '載入緊 gym…')}"></canvas></div>
-    <p class="muted small gym-cap" id="gymCap" aria-live="polite">${t('Tap someone to see what they did.', '撳一個人睇佢做咗乜。')}</p>
-    <button type="button" class="ghost summon-btn" id="summonBtn" hidden></button></section>`;
+    <p class="muted small gym-cap" id="gymCap" aria-live="polite" hidden></p>
+    <button type="button" class="ghost summon-btn" id="summonBtn" hidden></button></div>`;
 }
 
 export function mountGym(el, rows, user, groupId, dogs = []) {
@@ -155,7 +155,7 @@ export function mountGym(el, rows, user, groupId, dogs = []) {
     const r = cv.getBoundingClientRect(), k = cv.width / r.width;
     const x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
     const hit = boxes.filter(b => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1).pop();
-    cap.textContent = hit ? caption(hit.p) : t('Tap someone to see what they did.', '撳一個人睇佢做咗乜。');
+    cap.hidden = !hit; cap.textContent = hit ? caption(hit.p) : '';
     // someone resting who isn't you: offer to summon them
     const sb = card.querySelector('#summonBtn');
     if (hit && !hit.p.inGym && !hit.p.me) {
@@ -177,6 +177,7 @@ export function mountGym(el, rows, user, groupId, dogs = []) {
     } else sb.hidden = true;
     if (hit) {
       const p = hit.p, show = c => { if (c && cap.dataset.who === p.id) cap.textContent = `${caption(p)} · Lv ${c.level} ${typeLabel(c.type)}`; };
+      if (!gameOn()) { cap.dataset.who = p.id; return; }
       cap.dataset.who = p.id;
       if (cards[p.id]) show(cards[p.id]);
       else api.characterCard(p.id).then(c => { cards[p.id] = c; show(c); }).catch(() => {});
