@@ -3,3 +3,8 @@
 let on = true;
 export const gameOn = () => on;
 export const setGameState = v => { on = v !== false; };
+
+// Is the Food tab shown for you? (food_settings.show_tab; no row means off)
+let food = false;
+export const foodOn = () => food;
+export const setFoodState = v => { food = v === true; };

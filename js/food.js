@@ -1,0 +1,191 @@
+// The Food tab: what you ate, against your own daily targets. Private, no AI: search, your usual foods,
+// your own foods, or just a number of calories.
+import * as api from './supa.js';
+import { t, fmtDay } from './i18n.js';
+import { esc, render, showError, toast } from './ui.js';
+import { FOODS, ukFoods, searchFoods } from './fooddata.js';
+import { foodTargets } from './me.js';
+import { setFoodState } from './gamestate.js';
+
+const MEALS = { breakfast: ['Breakfast', '早餐'], lunch: ['Lunch', '午餐'], dinner: ['Dinner', '晚餐'], snack: ['Snacks', '小食'] };
+const mealName = m => t(...MEALS[m]);
+const plus = (d, n) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+const nowMeal = () => { const h = +new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', hour12: false }).format(new Date()); return h < 11 ? 'breakfast' : h < 16 ? 'lunch' : h >= 17 && h < 23 ? 'dinner' : 'snack'; };
+const num = v => { const s = String(v ?? '').trim().replace(',', '.'); return s === '' ? null : Number(s); };
+const r0 = n => Math.round(n).toLocaleString('en-GB'), r1 = n => Math.round(n * 10) / 10;
+const sum = list => list.reduce((a, e) => ({ kcal: a.kcal + +e.kcal, protein: a.protein + +e.protein, carbs: a.carbs + +e.carbs, fat: a.fat + +e.fat }), { kcal: 0, protein: 0, carbs: 0, fat: 0 });
+const foodName = f => (f.own ? f.zh : t(f.en, f.zh));
+const forGrams = (f, g) => ({ kcal: r1(f.kcal * g / 100), protein: r1(f.p * g / 100), carbs: r1(f.c * g / 100), fat: r1(f.f * g / 100) });
+// your own foods are stored per serving; everything else on this page works per 100 g
+const ownFood = m => ({ id: `my_${m.id}`, own: m, zh: m.name, en: m.name, kcal: m.kcal / m.serving_g * 100, p: m.protein / m.serving_g * 100, c: m.carbs / m.serving_g * 100, f: m.fat / m.serving_g * 100, portions: [{ unit: ['serving', '份'], g: +m.serving_g }], hay: m.name.toLowerCase() });
+
+function sheet(label, html) {
+  const box = document.createElement('div'); box.className = 'sheet';
+  box.innerHTML = `<div class="sheet-in tall" role="dialog" aria-label="${esc(label)}">${html}</div>`;
+  box.addEventListener('click', e => { if (e.target === box || e.target.closest('[data-close]')) box.remove(); });
+  document.body.append(box); return box;
+}
+const head = (title, sub = '') => `<div class="ex-head"><div><h3>${title}</h3>${sub ? `<span class="muted small">${sub}</span>` : ''}</div><button type="button" class="ghost x" data-close aria-label="${t('Close', '關閉')}">✕</button></div>`;
+
+export async function foodScreen(user, dayArg) {
+  const today = api.ukToday(), day = /^\d{4}-\d\d-\d\d$/.test(dayArg || '') && dayArg <= today ? dayArg : today;
+  const from = plus(day < plus(today, -30) ? day : today, -30);
+  let entries, mine, settings, body, weights;
+  try { [entries, mine, settings, body, weights] = await Promise.all([api.foodEntries(user.id, from), api.myFoods(user.id), api.foodSettings(user.id), api.bodyProfile(user.id), api.weights(user.id)]); }
+  catch (err) { render(`<section class="card"><p>${t('The food log couldn’t load. Check your signal and try again.', '載入唔到飲食記錄。檢查吓網絡再試。')}</p></section>`); showError(err); return; }
+  const tg = foodTargets(body || {}, weights.at(-1) ? +weights.at(-1).weight_kg : null, settings || {});
+  const own = mine.map(ownFood), isToday = day === today, addTo = nowMeal();
+  const again = async (d = day) => { const y = scrollY; await foodScreen(user, d); scrollTo(0, y); };
+
+  // a new row for an entry; the numbers go in with it
+  const add = async (rows, msg) => { try { await api.addFood(rows.map(r => ({ user_id: user.id, day, ...r }))); await again(); toast(msg); return true; } catch (err) { showError(err); return false; } };
+
+  // eaten most often in the last month, newest amount
+  const usual = () => {
+    const by = new Map();
+    for (const e of entries) { const k = `${e.name}|${e.grams || ''}`; const x = by.get(k) || { n: 0, e }; x.n++; x.e = e; by.set(k, x); }
+    return [...by.values()].sort((a, b) => b.n - a.n || b.e.created_at.localeCompare(a.e.created_at)).slice(0, 8).map(x => x.e);
+  };
+  const list = entries.filter(e => e.day === day), tot = sum(list), left = tg.kcal ? tg.kcal - tot.kcal : null;
+  const bar = (v, max, cls = '') => `<span class="bar food-bar ${cls}" role="img" aria-label="${Math.round(v)} / ${max}"><i style="width:${Math.min(100, Math.round(v / max * 100))}%"></i></span>`;
+  const week = Array.from({ length: 7 }, (_, i) => { const d = plus(day < plus(today, -6) ? day : today, i - 6); return { d, k: sum(entries.filter(e => e.day === d)).kcal }; });
+  const logged = week.filter(w => w.k > 0 && w.d !== today), top = Math.max(tg.kcal || 0, ...week.map(w => w.k), 1);
+  const wd = d => t(new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short' }).slice(0, 2), '日一二三四五六'[new Date(`${d}T12:00:00Z`).getUTCDay()]);
+  const freq = usual();
+
+  const el = render(`
+    <header class="page-head"><div><h2>${t('Food', '飲食')}</h2><p class="muted">${t('Only you see this page', '呢頁得你自己睇到')}</p></div>
+      <nav class="cal-nav" aria-label="${t('Day', '日子')}"><a class="icon-btn" href="#/food/${plus(day, -1)}" aria-label="${t('Day before', '前一日')}">‹</a>${isToday ? '' : `<a class="icon-btn" href="#/food/${plus(day, 1)}" aria-label="${t('Day after', '後一日')}">›</a>`}</nav></header>
+    <section class="card food-sum">
+      <div class="card-head"><h3>${isToday ? t('Today', '今日') : esc(fmtDay(day))}</h3><button class="link-btn" id="targets">${t('Targets', '每日目標')} ›</button></div>
+      ${tg.kcal ? `<p class="big-num"><span>${r0(Math.abs(left))}</span><small>kcal ${left >= 0 ? t('left', '剩返') : t('over', '多咗')}<br>${r0(tot.kcal)} / ${r0(tg.kcal)}</small></p>${bar(tot.kcal, tg.kcal)}`
+        : `<p class="big-num"><span>${r0(tot.kcal)}</span><small>kcal</small></p>${tg.minor ? '' : `<p class="muted small">${t('Add your height, age and weight for a daily target, or set your own.', '填埋身高、年齡同體重就計到每日目標，或者自己定。')} <a class="link" href="#/me">${t('My details', '我嘅資料')} ›</a></p>`}`}
+      ${tg.protein ? `<div class="card-head"><b>${t('Protein', '蛋白質')} ${r0(tot.protein)} g</b><span class="muted small">${tot.protein >= tg.protein ? t('Target hit', '夠喇') : t(`${r0(tg.protein - tot.protein)} g to go`, `仲差 ${r0(tg.protein - tot.protein)} g`)}</span></div>${bar(tot.protein, tg.protein, 'pro')}` : `<p><b>${t('Protein', '蛋白質')} ${r0(tot.protein)} g</b></p>`}
+      <p class="muted small">${t('Carbs', '碳水')} ${r0(tot.carbs)} g · ${t('Fat', '脂肪')} ${r0(tot.fat)} g</p>
+      <button id="find">${t('Add food', '加食物')}</button>
+    </section>
+    ${freq.length ? `<section class="card"><h3>${t('Usual', '成日食')}</h3><p class="muted small">${t(`One tap adds it to ${mealName(addTo).toLowerCase()}`, `一撳就加入${mealName(addTo)}`)}</p>
+      <div class="chips wrap">${freq.map((e, i) => `<button data-usual="${i}">+ ${esc(e.name)}${e.grams ? ` ${+e.grams}g` : ''}</button>`).join('')}</div></section>` : ''}
+    ${Object.keys(MEALS).map(m => { const rows = list.filter(e => e.meal === m), y = entries.filter(e => e.day === plus(day, -1) && e.meal === m);
+      return `<section class="card meal"><div class="card-head"><h3>${mealName(m)}</h3><span class="muted small">${rows.length ? `${r0(sum(rows).kcal)} kcal · ${t('protein', '蛋白質')} ${r0(sum(rows).protein)} g` : ''}</span><button class="ghost x" data-add="${m}" aria-label="${t(`Add to ${mealName(m)}`, `加入${mealName(m)}`)}">+</button></div>
+        ${rows.map(e => `<button class="food-row" data-edit="${e.id}"><span><b>${esc(e.name)}</b><small class="muted">${e.grams ? `${+e.grams} g · ` : ''}${t('protein', '蛋白質')} ${r0(e.protein)} g</small></span><span>${r0(e.kcal)}<small class="muted"> kcal</small></span></button>`).join('')}
+        ${!rows.length && y.length ? `<button class="ghost" data-copy="${m}">${t(`Same as the day before (${r0(sum(y).kcal)} kcal)`, `同前一日一樣（${r0(sum(y).kcal)} kcal）`)}</button>` : ''}</section>`; }).join('')}
+    <section class="card"><div class="card-head"><h3>${t('Last 7 days', '最近 7 日')}</h3>${logged.length ? `<span class="muted small">${t(`Average ${r0(logged.reduce((a, w) => a + w.k, 0) / logged.length)} kcal`, `平均 ${r0(logged.reduce((a, w) => a + w.k, 0) / logged.length)} kcal`)}</span>` : ''}</div>
+      <div class="food-week">${week.map(w => `<a href="#/food/${w.d}" class="${w.d === day ? 'on' : ''}" aria-label="${esc(fmtDay(w.d))}: ${r0(w.k)} kcal"><b>${w.k ? r0(w.k) : ''}</b><i style="height:${Math.round(w.k / top * 70) + 2}px"></i><span>${wd(w.d)}</span></a>`).join('')}</div>
+      <p class="muted small">${t('The average leaves out today and days with nothing logged.', '平均數唔計今日同冇記錄嘅日子。')}</p></section>
+    <p class="muted small">${t('Numbers are approximate. A general guide, not medical advice.', '數字係約數，一般參考，唔係醫療建議。')}</p>`);
+
+  el.querySelector('#find').onclick = () => finder(isToday ? addTo : 'lunch');
+  el.querySelector('#targets').onclick = targetSheet;
+  el.querySelectorAll('[data-add]').forEach(b => b.onclick = () => finder(b.dataset.add));
+  el.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editSheet(list.find(e => e.id === b.dataset.edit)));
+  const copyOf = (e, meal) => ({ meal, name: e.name, food_id: e.food_id, grams: e.grams, kcal: +e.kcal, protein: +e.protein, carbs: +e.carbs, fat: +e.fat, source: e.source });
+  el.querySelectorAll('[data-usual]').forEach(b => b.onclick = async () => { b.disabled = true; const e = freq[+b.dataset.usual], m = isToday ? addTo : e.meal; if (!await add([copyOf(e, m)], t(`Added to ${mealName(m).toLowerCase()}`, `加咗入${mealName(m)}`))) b.disabled = false; });
+  el.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => { b.disabled = true; const m = b.dataset.copy; if (!await add(entries.filter(e => e.day === plus(day, -1) && e.meal === m).map(e => copyOf(e, m)), t('Copied', '抄咗過嚟'))) b.disabled = false; });
+
+  // ---------- search ----------
+  function finder(meal) {
+    let uk = [];
+    const box = sheet(t('Add food', '加食物'), `${head(t(`Add to ${mealName(meal).toLowerCase()}`, `加入${mealName(meal)}`))}
+      <input id="fq" type="search" placeholder="${t('Search, e.g. rice, char siu', '搜尋，例如：白飯、叉燒')}" aria-label="${t('Search foods', '搜尋食物')}" autocomplete="off">
+      <div class="row"><button class="ghost" id="newOwn">${t('My own food', '自己加食物')}</button><button class="ghost" id="quick">${t('Just calories', '淨係入熱量')}</button></div>
+      <div id="fl"></div>`);
+    const q = box.querySelector('#fq'), fl = box.querySelector('#fl');
+    const row = (f, i) => `<button class="food-row" data-i="${i}"><span><b>${esc(foodName(f))}</b><small class="muted">${f.own ? t('Your food', '你加嘅') : f.uk ? t('UK food table', '英國官方資料') : t('Approximate', '約數')} · ${t('protein', '蛋白質')} ${r0(f.p)} g</small></span><span>${r0(f.kcal)}<small class="muted"> kcal/100g</small></span></button>`;
+    const draw = () => {
+      const hits = q.value.trim() ? searchFoods(q.value, [own, FOODS, uk]) : own;
+      fl.innerHTML = hits.map(row).join('') || (q.value.trim() ? `<p class="muted">${t('No match. Add it as your own food, or just put in the calories.', '搵唔到。可以自己加，或者淨係入熱量。')}</p>` : '');
+      fl.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { box.remove(); amountSheet(hits[+b.dataset.i], meal); });
+    };
+    q.oninput = draw; draw(); q.focus();
+    ukFoods().then(x => { uk = x; if (document.body.contains(box) && q.value.trim()) draw(); });
+    box.querySelector('#newOwn').onclick = () => { box.remove(); ownSheet(meal, q.value.trim()); };
+    box.querySelector('#quick').onclick = () => { box.remove(); quickSheet(meal, q.value.trim()); };
+  }
+
+  const mealChips = m => `<div class="chips wrap" role="group" aria-label="${t('Meal', '邊餐')}">${Object.keys(MEALS).map(k => `<button type="button" data-meal="${k}" class="${k === m ? 'on' : ''}" aria-pressed="${k === m}">${mealName(k)}</button>`).join('')}</div>`;
+  const wireMeal = (box, get, set) => box.querySelectorAll('[data-meal]').forEach(b => b.onclick = () => { set(b.dataset.meal); box.querySelectorAll('[data-meal]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }); });
+
+  // ---------- how much ----------
+  function amountSheet(f, meal, entry = null) {
+    let g = entry ? +entry.grams : f.portions[0]?.g || 100, m = meal;
+    const box = sheet(foodName(f), `${head(esc(entry?.name || foodName(f)))}
+      ${f.portions.length ? `<div class="chips wrap">${f.portions.flatMap(p => [p, ...(f.portions.length === 1 ? [{ ...p, n: 2 }] : [])]).map(p => `<button type="button" data-g="${p.g * (p.n || 1)}">${p.n || 1} ${esc(t(...p.unit))} · ${p.g * (p.n || 1)} g</button>`).join('')}</div>` : ''}
+      <div class="gram-row"><button type="button" class="ghost" data-step="-1" aria-label="${t('Less', '少啲')}">−</button><label><input id="g" inputmode="decimal" aria-label="${t('Grams', '克數')}"><span>g</span></label><button type="button" class="ghost" data-step="1" aria-label="${t('More', '多啲')}">+</button></div>
+      <p class="food-live" id="live" aria-live="polite"></p>${mealChips(m)}
+      <button id="save">${entry ? t('Save', '儲存') : t('Add', '加入')}</button>${entry ? `<button class="ghost danger" id="del">${t('Delete', '刪除')}</button>` : ''}
+      ${f.own && !entry ? `<button class="ghost danger" id="delOwn">${t('Delete this food from my list', '喺我嘅清單刪除呢樣食物')}</button>` : ''}`);
+    const inp = box.querySelector('#g'), live = () => { const x = forGrams(f, g || 0); box.querySelector('#live').innerHTML = `<b>${r0(x.kcal)}</b> kcal · ${t('protein', '蛋白質')} ${r0(x.protein)} g · ${t('carbs', '碳水')} ${r0(x.carbs)} g · ${t('fat', '脂肪')} ${r0(x.fat)} g`; box.querySelectorAll('[data-g]').forEach(b => b.classList.toggle('on', +b.dataset.g === g)); box.querySelector('#save').disabled = !(g > 0 && g <= 5000); };
+    const set = v => { g = v; inp.value = v; live(); };
+    set(g); inp.oninput = () => { g = num(inp.value) || 0; live(); };
+    box.querySelectorAll('[data-g]').forEach(b => b.onclick = () => set(+b.dataset.g));
+    box.querySelectorAll('[data-step]').forEach(b => b.onclick = () => { const st = g < 30 ? 1 : g < 100 ? 5 : 10; set(Math.max(1, Math.round(g / st) * st + st * +b.dataset.step)); });
+    wireMeal(box, () => m, v => { m = v; });
+    box.querySelector('#save').onclick = async e => {
+      e.currentTarget.disabled = true; const n = { meal: m, grams: r1(g), ...forGrams(f, g) };
+      if (entry) return change(box, () => api.updateFood(entry.id, n), t('Saved', '儲存咗'));
+      if (await add([{ ...n, name: foodName(f).slice(0, 80), food_id: f.id, source: f.own ? 'own' : 'search' }], t(`Added to ${mealName(m).toLowerCase()}`, `加咗入${mealName(m)}`))) box.remove(); else live();
+    };
+    box.querySelector('#del')?.addEventListener('click', () => change(box, () => api.deleteFood(entry.id), t('Deleted', '刪除咗')));
+    box.querySelector('#delOwn')?.addEventListener('click', e => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('Tap again to delete. Past days keep their numbers.', '再撳一次就刪除，以前嘅記錄會留低。'); return; } change(box, () => api.deleteMyFood(f.own.id), t('Deleted', '刪除咗')); });
+  }
+  const change = async (box, act, msg) => { try { await act(); box.remove(); await again(); toast(msg); } catch (err) { box.remove(); showError(err); } };
+
+  // an entry on the page: change the amount, the meal, or take it off
+  function editSheet(e) {
+    if (e.grams) { const k = 100 / e.grams; const base = [...own, ...FOODS].find(f => f.id === e.food_id); return amountSheet({ zh: e.name, en: e.name, kcal: e.kcal * k, p: e.protein * k, c: e.carbs * k, f: e.fat * k, portions: base?.portions || [] }, e.meal, e); }
+    quickSheet(e.meal, e.name, e);
+  }
+
+  const field = (id, label, v = '', extra = '') => `<label class="field">${label}<input id="${id}" value="${esc(v)}" autocomplete="off" ${extra}></label>`;
+  const dec = 'inputmode="decimal"';
+  // ---------- just a number ----------
+  function quickSheet(meal, name = '', entry = null) {
+    let m = meal;
+    const box = sheet(t('Just calories', '淨係入熱量'), `<form>${head(entry ? esc(entry.name) : t('Just calories', '淨係入熱量'))}
+      ${field('qn', t('What was it? (optional)', '係咩嚟？（可以唔填）'), entry?.name ?? name, 'maxlength="80"')}<div class="grid2">${field('qk', 'kcal', entry ? +entry.kcal : '', dec + ' required')}${field('qp', t('Protein g (optional)', '蛋白質 g（可以唔填）'), entry ? +entry.protein : '', dec)}</div>
+      ${mealChips(m)}<button>${entry ? t('Save', '儲存') : t('Add', '加入')}</button>${entry ? `<button type="button" class="ghost danger" id="del">${t('Delete', '刪除')}</button>` : ''}</form>`);
+    wireMeal(box, () => m, v => { m = v; });
+    box.querySelector('form').onsubmit = async e => {
+      e.preventDefault(); const k = num(box.querySelector('#qk').value), p = num(box.querySelector('#qp').value) ?? 0;
+      if (!(k >= 0 && k <= 10000) || !(p >= 0 && p <= 500)) return bad(box, t('Check the numbers: calories 0–10,000, protein 0–500 g.', '檢查吓數字：熱量 0 至 10,000，蛋白質 0 至 500 g。'));
+      const n = { meal: m, name: box.querySelector('#qn').value.trim() || t('Quick add', '快速記錄'), kcal: r1(k), protein: r1(p) };
+      if (entry) return change(box, () => api.updateFood(entry.id, n), t('Saved', '儲存咗'));
+      if (await add([{ ...n, carbs: 0, fat: 0, grams: null, food_id: null, source: 'quick' }], t(`Added to ${mealName(m).toLowerCase()}`, `加咗入${mealName(m)}`))) box.remove();
+    };
+    box.querySelector('#del')?.addEventListener('click', () => change(box, () => api.deleteFood(entry.id), t('Deleted', '刪除咗')));
+  }
+  const bad = (box, msg) => { box.querySelector('.error')?.remove(); const p = document.createElement('p'); p.className = 'error'; p.setAttribute('role', 'alert'); p.textContent = msg; box.querySelector('.ex-head').after(p); };
+
+  // ---------- your own food, from the label ----------
+  function ownSheet(meal, name = '') {
+    const box = sheet(t('My own food', '自己加食物'), `<form>${head(t('My own food', '自己加食物'), t('Copy one serving from the label', '跟包裝抄一份嘅數字'))}
+      ${field('on', t('Name', '名'), name, 'maxlength="80" required')}<div class="grid2">${field('og', t('One serving, g or ml', '一份幾多 g 或者 ml'), '', dec + ' required')}${field('ok', 'kcal', '', dec + ' required')}${field('op', t('Protein g', '蛋白質 g'), '', dec)}${field('oc', t('Carbs g', '碳水 g'), '', dec)}${field('of', t('Fat g', '脂肪 g'), '', dec)}</div>
+      <button>${t('Save and choose the amount', '儲存，再揀份量')}</button></form>`);
+    box.querySelector('form').onsubmit = async e => {
+      e.preventDefault(); const v = id => num(box.querySelector('#' + id).value) ?? 0, f = { name: box.querySelector('#on').value.trim(), serving_g: r1(v('og')), kcal: r1(v('ok')), protein: r1(v('op')), carbs: r1(v('oc')), fat: r1(v('of')) };
+      if (!f.name || !(f.serving_g > 0 && f.serving_g <= 3000) || !(f.kcal >= 0 && f.kcal <= 5000) || ![f.protein, f.carbs, f.fat].every(x => x >= 0 && x <= 500)) return bad(box, t('Check the numbers: a serving is 1–3,000 g and calories 0–5,000.', '檢查吓數字：一份係 1 至 3,000 g，熱量 0 至 5,000。'));
+      // fat has the most energy, 9 kcal a gram: anything past that is a slip (usually kJ copied as kcal)
+      if (f.kcal > f.serving_g * 9.3) return bad(box, t('That’s more calories than pure fat. Did you copy the kJ number?', '熱量高過純脂肪，係咪抄咗 kJ 嗰個數？'));
+      const btn = box.querySelector('form > button'); btn.disabled = true;
+      try { const row = await api.addMyFood({ user_id: user.id, ...f }); own.unshift(ownFood(row)); box.remove(); amountSheet(own[0], meal); } catch (err) { btn.disabled = false; bad(box, err.message); }
+    };
+  }
+
+  // ---------- targets ----------
+  function targetSheet() {
+    const box = sheet(t('Daily targets', '每日目標'), `<form>${head(t('Daily targets', '每日目標'))}
+      <p class="muted small">${tg.minor ? t('Under 18 there’s no calorie target: growing bodies need enough food. You can still track protein.', '未滿 18 歲唔會設熱量目標，發育期要食得夠。蛋白質仍然可以記。') : tg.auto ? t(`From your details and goal: about ${r0(tg.auto.kcal)} kcal and ${r0(tg.auto.protein)} g protein. Leave blank to use that.`, `按你嘅資料同目標計：大約 ${r0(tg.auto.kcal)} kcal、${r0(tg.auto.protein)} g 蛋白質。留空就用呢個。`) : t('Set your own, or fill in height, age and weight on the Me and Progress pages to have it worked out.', '自己定，或者喺「我」同「進度」填埋身高、年齡同體重，就會自動計。')}</p>
+      <div class="grid2">${tg.minor ? '' : field('tk', 'kcal', settings?.kcal_target ?? '', `inputmode="numeric" placeholder="${tg.auto ? Math.round(tg.auto.kcal) : ''}"`)}${field('tp', t('Protein g', '蛋白質 g'), settings?.protein_target ?? '', `inputmode="numeric" placeholder="${tg.auto ? Math.round(tg.auto.protein) : ''}"`)}</div>
+      <button>${t('Save', '儲存')}</button><button type="button" class="ghost" id="hide">${t('Hide the Food tab', '收埋飲食分頁')}</button></form>`);
+    box.querySelector('form').onsubmit = async e => {
+      e.preventDefault(); const k = tg.minor ? null : num(box.querySelector('#tk').value), p = num(box.querySelector('#tp').value);
+      if (k != null && !(k >= 1200 && k <= 6000)) return bad(box, t('Pick 1,200 to 6,000 kcal. Going lower needs a doctor or dietitian.', '請填 1,200 至 6,000 kcal。想再低就要問醫生或者營養師。'));
+      if (p != null && !(p >= 30 && p <= 400)) return bad(box, t('Pick 30 to 400 g of protein.', '蛋白質請填 30 至 400 g。'));
+      change(box, () => api.saveFoodSettings(user.id, { show_tab: true, kcal_target: k == null ? null : Math.round(k), protein_target: p == null ? null : Math.round(p) }), t('Targets saved', '目標已儲存'));
+    };
+    box.querySelector('#hide').onclick = async () => {
+      try { await api.saveFoodSettings(user.id, { show_tab: false }); setFoodState(false); box.remove(); location.hash = '#/me'; toast(t('Hidden. Turn it back on here any time; your log is kept.', '收埋咗。喺呢頁隨時開返，記錄會留低。')); } catch (err) { box.remove(); showError(err); }
+    };
+  }
+}

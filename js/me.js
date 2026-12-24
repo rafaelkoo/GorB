@@ -2,7 +2,7 @@
 // Body details are private unless "Show to my groups" is on (the database enforces this).
 import * as api from './supa.js';
 import { avatarCardHtml, mountAvatarEditor } from './gym.js';
-import { gameOn, setGameState } from './gamestate.js';
+import { gameOn, setGameState, foodOn, setFoodState } from './gamestate.js';
 import { exportSheet } from './export.js';
 import { BIG_FOUR } from './exercises.js';
 import { GQS, STD } from './ftdata.js';
@@ -35,6 +35,14 @@ const bmiLabel = b => b < 18.5 ? t('Underweight', '過輕') : b < 23 ? t('Health
 // Mifflin–St Jeor × 1.55 (moderately active), as in FitTrack; FitTrack had no sex field and used the male constant
 const tdee = (w, h, a, sex) => Math.round((10 * w + 6.25 * h - 5 * a + (sex === 'female' ? -161 : 5)) * 1.55);
 export const maintenance = (b, w) => (w && b?.height_cm && b?.age ? tdee(w, +b.height_cm, b.age, b.sex) : null);
+
+// daily calories and protein for the Food tab: your own numbers first, otherwise worked out as on this page.
+// Never below 1,200 (women) or 1,500; under 18 there is no calorie target at all.
+export function foodTargets(b, w, s) {
+  const minor = b.age != null && b.age < 18, plan = PLAN[b.goal_id], m = maintenance(b, w), low = b.sex === 'female' ? 1200 : 1500;
+  const auto = m ? { kcal: Math.round(Math.max(low, m + (plan ? plan.kcal : 0)) / 10) * 10, protein: Math.round(w * (plan ? plan.protein : 1.6)) } : null;
+  return { minor, auto: minor ? null : auto, kcal: minor ? null : s.kcal_target || auto?.kcal || null, protein: s.protein_target || auto?.protein || null };
+}
 
 // the follow-up questions for the chosen goal (FitTrack's GQS)
 function goalQuestionsHtml(b, profile) {
@@ -178,6 +186,8 @@ export async function meScreen(user) {
     </section>
     </details>
 
+    <section class="card"><label class="switch"><input type="checkbox" id="foodSw" ${foodOn() ? 'checked' : ''}>
+        <span><b>${t('Food log', '飲食記錄')}</b><small class="muted">${foodOn() ? t('Calories and protein, only you see them', '熱量同蛋白質，得你自己睇到') : t('Off. Turn on for a Food tab.', '熄咗。開咗就會多個「飲食」分頁。')}</small></span></label></section>
     <section class="card"><label class="switch"><input type="checkbox" id="gameSw" ${gameOn() ? 'checked' : ''}>
         <span><b>${t('Game', '遊戲')}</b><small class="muted">${gameOn() ? t('Boss, tower, pets, quests and season', '魔王、塔、寵物、任務、賽季') : t('Off. Your pets, coins and levels are kept.', '熄咗。寵物、金幣同等級都會留低。')}</small></span></label>
       ${gameOn() ? `<a class="button" href="#/game">${t('Open the game', '打開遊戲')}</a>` : ''}</section>
@@ -211,6 +221,11 @@ export async function meScreen(user) {
   const again = () => meScreen(user).catch(showError);
 
   mountAvatarEditor(el, user, profile);
+  el.querySelector('#foodSw').onchange = async e => {
+    const v = e.target.checked;
+    try { await api.saveFoodSettings(user.id, { show_tab: v }); setFoodState(v); window.dispatchEvent(new Event('tabschange')); const y = scrollY; await again(); scrollTo(0, y); toast(v ? t('Food tab on', '飲食分頁開咗') : t('Food tab off. Your log is kept.', '飲食分頁熄咗，記錄會留低。')); }
+    catch (err) { e.target.checked = !v; showError(err); }
+  };
   el.querySelector('#gameSw').onchange = async e => {
     const v = e.target.checked;
     try { await api.updateProfile(user.id, { game_on: v }); setGameState(v); const y = scrollY; await again(); scrollTo(0, y); toast(v ? t('Game on', '遊戲開咗') : t('Game off. Everything is kept.', '遊戲熄咗，所有嘢都會留低。')); }
