@@ -18,6 +18,7 @@ const FILES = {
     return toCsv(['date', 'exercise', 'exercise_zh', 'set', 'type', 'kg', 'reps_or_seconds', 'reps_left'], all.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])));
   } },
   cardio: { en: 'Cardio', zh: '有氧', get: async u => toCsv(['date', 'kind', 'minutes'], (await api.cardioLogs(u.id, '2000-01-01')).map(c => [c.performed_on, cardioName(c.kind), c.minutes])) },
+  food: { en: 'Food', zh: '飲食', get: async u => toCsv(['date', 'meal', 'food', 'grams', 'kcal', 'protein_g', 'carbs_g', 'fat_g'], (await api.foodEntries(u.id, '2000-01-01')).map(e => [e.day, e.meal, e.name, e.grams == null ? '' : +e.grams, +e.kcal, +e.protein, +e.carbs, +e.fat])) },
   body: { en: 'Body weight and measurements', zh: '體重同尺寸', get: async u => {
     const [w, m] = await Promise.all([api.weights(u.id), api.measures(u.id)]);
     return toCsv(['date', 'what', 'value', 'unit'], [...w.map(x => [x.logged_on, 'body weight', +x.weight_kg, 'kg']), ...m.map(x => [x.logged_on, x.part, +x.cm, 'cm'])].sort((a, b) => a[0].localeCompare(b[0])));

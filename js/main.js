@@ -1,5 +1,5 @@
 // Boot + hash router.
-// Routes: #/all  #/g/<group>  #/h/<group> (history)  #/gym/<group>  #/checkin/<group>  #/join/<code>  #/log  #/prog[/body]  #/game  #/p/<user>  #/r/<group>[/<measure>]  #/me
+// Routes: #/all  #/g/<group>  #/h/<group> (history)  #/gym/<group>  #/checkin/<group>  #/join/<code>  #/log  #/food[/<day>]  #/prog[/body]  #/game  #/p/<user>  #/r/<group>[/<measure>]  #/me
 import { configured, sb, currentUser, getProfile, updateProfile } from './supa.js';
 import * as ui from './ui.js';
 import { logScreen, progressScreen } from './tracker.js';
@@ -12,7 +12,8 @@ import { stopGym } from './gym.js';
 import { historyScreen } from './history.js';
 import { progScreen } from './progress.js';
 import { gameScreen } from './game.js';
-import { gameOn, setGameState } from './gamestate.js';
+import { foodScreen } from './food.js';
+import { gameOn, setGameState, foodOn, setFoodState } from './gamestate.js';
 import { startPxSwap } from './pxswap.js';
 
 startPxSwap();   // game emoji → pixel icons
@@ -24,7 +25,7 @@ import { t, getLang, setLang, hasChosenLang } from './i18n.js';
 import { ICON } from './icons.js';
 import { initMotion, markRoute } from './motion.js';
 import { registerCustom } from './exercises.js';
-import { customExercises, chatUnread } from './supa.js';
+import { customExercises, chatUnread, foodSettings } from './supa.js';
 
 // exercises people added (yours + groupmates'), refreshed at most once a minute or when told to
 let customAt = 0;
@@ -42,15 +43,16 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 const PENDING_JOIN = 'gob_pending_join';
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 
-// bottom tabs: Group (last group opened) · Log · Progress · Me
+// bottom tabs: Group (last group opened) · Log · Food (if you use it) · Progress · Me
 const GAME_PAGES = new Set(['game', 'tower', 'pets', 'shop', 'lair', 'dex', 'moves', 'battle']);
 function drawTabs(page) {
   const g = store.get('gob_last_group');
-  const on = GAME_PAGES.has(page) ? 'me' : { log: 'log', plan: 'log', lib: 'log', prog: 'chart', review: 'chart', me: 'me' }[page] || 'group';
+  const on = GAME_PAGES.has(page) ? 'me' : { log: 'log', plan: 'log', lib: 'log', food: 'food', prog: 'chart', review: 'chart', me: 'me' }[page] || 'group';
   const tab = (id, href, label) => `<a href="${href}" class="${on === id ? 'on' : ''}" ${on === id ? 'aria-current="page"' : ''}>${ICON[id](22)}<span>${label}</span></a>`;
   document.getElementById('tabs').innerHTML =
     tab('group', g ? `#/g/${g}` : '#/all', t('Group', 'Group')) +
     tab('log', '#/log', t('Log', '記錄')) +
+    (foodOn() ? tab('food', '#/food', t('Food', '飲食')) : '') +
     tab('chart', '#/prog', t('Progress', '進度')) +
     tab('me', '#/me', t('Me', '我'));
   chatDot();
@@ -65,7 +67,7 @@ async function chatDot() {
   } catch { /* chat not set up yet */ }
 }
 
-let synced = false;
+let synced = false, foodAsked = false;
 async function route() {
   markRoute();
   ui.releaseCamera();
@@ -97,12 +99,14 @@ async function route() {
   if (pending) { localStorage.removeItem(PENDING_JOIN); return joinPreview(user, pending); }
 
   setGameState(profile.game_on);
+  if (!foodAsked) { foodAsked = true; try { setFoodState((await foodSettings(user.id))?.show_tab); } catch { foodAsked = false; } }   // before migration 071, or offline: no tab
   await loadCustom(user);
   drawTabs(page);
   if (page === 'g' && arg) { store.set('gob_last_group', arg); return ui.group(user, arg); }
   if (page === 'c' && arg) { store.set('gob_last_group', arg); return chatScreen(user, arg); }
   if (page === 'checkin' && arg) return ui.checkin(user, arg);
   if (page === 'log') return logScreen(user);
+  if (page === 'food') { if (!foodOn()) { location.replace('#/me'); return; } return foodScreen(user, arg); }
   if (page === 'prog' || (page === 'p' && (arg === 'me' || arg === user.id))) return progScreen(user, page === 'prog' ? arg : null);
   if (page === 'p' && arg) return progressScreen(user, arg);
   if (page === 'r' && arg) return ranksScreen(user, arg, arg2);
@@ -128,6 +132,7 @@ async function route() {
 const safeRoute = () => route().catch(ui.showError);
 window.addEventListener('hashchange', safeRoute);
 window.addEventListener('langchange', safeRoute);
+window.addEventListener('tabschange', () => drawTabs((location.hash || '#/').split('/')[1]));
 if (sb) sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') safeRoute(); });
 initMotion(document.getElementById('app'));
 safeRoute();

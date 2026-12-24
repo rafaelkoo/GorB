@@ -8,6 +8,8 @@ export const configured = !SUPABASE_URL.includes('YOUR-PROJECT') && !SUPABASE_AN
 export const sb = configured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { flowType: 'pkce' } }) : null;
 
 const must = ({ data, error }) => { if (error) throw error; return data; };
+// the server hands out at most 1,000 rows at a time, so long lists are fetched in pages (the order must be fixed)
+async function allRows(make) { const out = []; for (let i = 0; ; i += 1000) { const rows = must(await make().range(i, i + 999)); out.push(...rows); if (rows.length < 1000) return out; } }
 
 // ---------- auth ----------
 // Google: leaves the page, comes back to the same address signed in.
@@ -304,6 +306,26 @@ export const exerciseNotes = userId => sb.from('exercise_notes').select('exercis
 export const setExerciseNote = (userId, exercise_id, note) => (note
   ? sb.from('exercise_notes').upsert({ user_id: userId, exercise_id, note, updated_at: new Date().toISOString() }, { onConflict: 'user_id,exercise_id' })
   : sb.from('exercise_notes').delete().match({ user_id: userId, exercise_id })).then(must);
+// food log: always private
+export const foodEntries = (userId, from) => allRows(() => sb.from('food_entries').select('id, day, meal, name, food_id, grams, kcal, protein, carbs, fat, source, created_at').eq('user_id', userId).gte('day', from).order('created_at').order('id'));
+export const addFood = rows => sb.from('food_entries').insert(rows).then(must);
+export const updateFood = (id, fields) => sb.from('food_entries').update(fields).eq('id', id).then(must);
+export const deleteFood = id => sb.from('food_entries').delete().eq('id', id).then(must);
+export const myFoods = userId => sb.from('my_foods').select('id, name, serving_g, kcal, protein, carbs, fat').eq('user_id', userId).order('created_at', { ascending: false }).then(must);
+export const addMyFood = row => sb.from('my_foods').insert(row).select('id, name, serving_g, kcal, protein, carbs, fat').single().then(must);
+export const deleteMyFood = id => sb.from('my_foods').delete().eq('id', id).then(must);
+export const foodSettings = userId => sb.from('food_settings').select('show_tab, kcal_target, protein_target').eq('user_id', userId).maybeSingle().then(must);
+export const saveFoodSettings = (userId, fields) => sb.from('food_settings').upsert({ user_id: userId, ...fields, updated_at: new Date().toISOString() }, { onConflict: 'user_id' }).then(must);
+// photo estimate (Edge Function food-photo): the photo goes to the AI and is never stored
+export async function foodPhotoOn() {
+  try { const { data, error } = await sb.functions.invoke('food-photo', { body: { check: true } }); return !error && data?.on === true; } catch { return false; }
+}
+export async function foodPhoto(body) {
+  const { data, error } = await sb.functions.invoke('food-photo', { body });
+  if (!error) return data;
+  let code = 'net'; try { code = (await error.context.json()).code || 'ai'; } catch { /* no answer at all */ }
+  throw Object.assign(new Error(code), { code });
+}
 // body measurements (cm) and progress photos: always private
 export const measures = userId => sb.from('body_measures').select('part, logged_on, cm').eq('user_id', userId).order('logged_on').then(must);
 export const logMeasure = (userId, part, cm) => sb.from('body_measures').upsert({ user_id: userId, part, logged_on: ukToday(), cm }, { onConflict: 'user_id,part,logged_on' }).then(must);
@@ -321,7 +343,7 @@ export async function addProgressPhoto(userId, blob) {
 // the file goes first: if that fails the photo is still listed and can be deleted again
 export async function deleteProgressPhoto(p) { must(await sb.storage.from('progress').remove([p.path])); must(await sb.from('progress_photos').delete().eq('id', p.id)); }
 // every set of one person (you or a groupmate), oldest first
-export const liftHistory = userId => sb.rpc('lift_history', { p_user: userId }).then(must);
+export const liftHistory = userId => allRows(() => sb.rpc('lift_history', { p_user: userId }));
 // heaviest set per member for the four PB-board lifts
 
 // ---------- me: language, targets, personal details ----------
