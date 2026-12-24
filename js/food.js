@@ -6,6 +6,10 @@ import { esc, render, showError, toast } from './ui.js';
 import { FOODS, ukFoods, searchFoods } from './fooddata.js';
 import { foodTargets } from './me.js';
 import { setFoodState } from './gamestate.js';
+import { shrinkPhoto } from './camera.js';
+import { ICON } from './icons.js';
+
+let photoOn = null;   // may this person use the photo estimate? asked once per visit
 
 const MEALS = { breakfast: ['Breakfast', '早餐'], lunch: ['Lunch', '午餐'], dinner: ['Dinner', '晚餐'], snack: ['Snacks', '小食'] };
 const mealName = m => t(...MEALS[m]);
@@ -33,7 +37,9 @@ export async function foodScreen(user, dayArg) {
   let entries, mine, settings, body, weights;
   try { [entries, mine, settings, body, weights] = await Promise.all([api.foodEntries(user.id, from), api.myFoods(user.id), api.foodSettings(user.id), api.bodyProfile(user.id), api.weights(user.id)]); }
   catch (err) { render(`<section class="card"><p>${t('The food log couldn’t load. Check your signal and try again.', '載入唔到飲食記錄。檢查吓網絡再試。')}</p></section>`); showError(err); return; }
-  const tg = foodTargets(body || {}, weights.at(-1) ? +weights.at(-1).weight_kg : null, settings || {});
+  const weight = weights.at(-1) ? +weights.at(-1).weight_kg : null, tg = foodTargets(body || {}, weight, settings || {});
+  const goal = tg.pro?.goal, why = settings?.protein_target ? `<p class="muted small">${t('Your own target', '你自己定嘅目標')}</p>`
+    : tg.pro ? `<p class="muted small">${tg.pro.kg} kg${tg.pro.capped ? t(' (weight at BMI 30)', '（BMI 30 嘅體重）') : ''} × ${tg.pro.per} g${goal ? t(`, for: ${goal.en.toLowerCase()}`, `，目標：${goal.zh}`) : ` · <a class="link" href="#/me">${t('Pick a goal to fine-tune it', '揀返個目標會準啲')} ›</a>`}</p>` : '';
   const own = mine.map(ownFood), isToday = day === today, addTo = nowMeal();
   const again = async (d = day) => { const y = scrollY; await foodScreen(user, d); scrollTo(0, y); };
 
@@ -60,9 +66,11 @@ export async function foodScreen(user, dayArg) {
       <div class="card-head"><h3>${isToday ? t('Today', '今日') : esc(fmtDay(day))}</h3><button class="link-btn" id="targets">${t('Targets', '每日目標')} ›</button></div>
       ${tg.kcal ? `<p class="big-num"><span>${r0(Math.abs(left))}</span><small>kcal ${left >= 0 ? t('left', '剩返') : t('over', '多咗')}<br>${r0(tot.kcal)} / ${r0(tg.kcal)}</small></p>${bar(tot.kcal, tg.kcal)}`
         : `<p class="big-num"><span>${r0(tot.kcal)}</span><small>kcal</small></p>${tg.minor ? '' : `<p class="muted small">${t('Add your height, age and weight for a daily target, or set your own.', '填埋身高、年齡同體重就計到每日目標，或者自己定。')} <a class="link" href="#/me">${t('My details', '我嘅資料')} ›</a></p>`}`}
-      ${tg.protein ? `<div class="card-head"><b>${t('Protein', '蛋白質')} ${r0(tot.protein)} g</b><span class="muted small">${tot.protein >= tg.protein ? t('Target hit', '夠喇') : t(`${r0(tg.protein - tot.protein)} g to go`, `仲差 ${r0(tg.protein - tot.protein)} g`)}</span></div>${bar(tot.protein, tg.protein, 'pro')}` : `<p><b>${t('Protein', '蛋白質')} ${r0(tot.protein)} g</b></p>`}
+      ${!weight && !tg.minor && !settings?.protein_target ? `<form id="kgForm" class="kg-form"><p><b>${t('How much protein do you need?', '你一日要幾多蛋白質？')}</b></p><div class="kg-row"><input id="kg" inputmode="decimal" placeholder="${t('Your weight, kg', '你嘅體重 kg')}" aria-label="${t('Your weight in kg', '你嘅體重 kg')}"><button class="ghost">${t('Work it out', '計吓')}</button></div></form>` : ''}
+      ${tg.protein ? `<div class="card-head"><b>${t('Protein', '蛋白質')} ${r0(tot.protein)} g</b><span class="muted small">${tot.protein >= tg.protein ? t('Target hit', '夠喇') : t(`${r0(tg.protein - tot.protein)} g to go`, `仲差 ${r0(tg.protein - tot.protein)} g`)}</span></div>${bar(tot.protein, tg.protein, 'pro')}${why}` : `<p><b>${t('Protein', '蛋白質')} ${r0(tot.protein)} g</b></p>`}
       <p class="muted small">${t('Carbs', '碳水')} ${r0(tot.carbs)} g · ${t('Fat', '脂肪')} ${r0(tot.fat)} g</p>
       <button id="find">${t('Add food', '加食物')}</button>
+      <button class="ghost" id="shot" ${photoOn ? '' : 'hidden'}>${ICON.camera(20)} ${t('Estimate from a photo', '影相估熱量')}</button>
     </section>
     ${freq.length ? `<section class="card"><h3>${t('Usual', '成日食')}</h3><p class="muted small">${t(`One tap adds it to ${mealName(addTo).toLowerCase()}`, `一撳就加入${mealName(addTo)}`)}</p>
       <div class="chips wrap">${freq.map((e, i) => `<button data-usual="${i}">+ ${esc(e.name)}${e.grams ? ` ${+e.grams}g` : ''}</button>`).join('')}</div></section>` : ''}
@@ -77,6 +85,13 @@ export async function foodScreen(user, dayArg) {
 
   el.querySelector('#find').onclick = () => finder(isToday ? addTo : 'lunch');
   el.querySelector('#targets').onclick = targetSheet;
+  el.querySelector('#shot').onclick = () => photoSheet(isToday ? addTo : 'lunch');
+  if (photoOn === null) api.foodPhotoOn().then(v => { photoOn = v; const b = document.querySelector('#shot'); if (b) b.hidden = !v; });
+  el.querySelector('#kgForm')?.addEventListener('submit', async e => {
+    e.preventDefault(); const v = num(el.querySelector('#kg').value);
+    if (!(v >= 30 && v <= 300)) return toast(t('Pick 30 to 300 kg.', '請填 30 至 300 kg。'));
+    try { await api.logWeight(user.id, v); await again(); toast(t('Weight logged. Only you see it unless you share it.', '記錄咗體重。除非你分享，否則得你睇到。')); } catch (err) { showError(err); }
+  });
   el.querySelectorAll('[data-add]').forEach(b => b.onclick = () => finder(b.dataset.add));
   el.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editSheet(list.find(e => e.id === b.dataset.edit)));
   const copyOf = (e, meal) => ({ meal, name: e.name, food_id: e.food_id, grams: e.grams, kcal: +e.kcal, protein: +e.protein, carbs: +e.carbs, fat: +e.fat, source: e.source });
@@ -172,11 +187,68 @@ export async function foodScreen(user, dayArg) {
     };
   }
 
+  // ---------- from a photo ----------
+  function photoSheet(meal) {
+    let m = meal, main = null, left = null, items = [], ate = 1, unsure = null, busy = false, goes = null;
+    const box = sheet(t('Estimate from a photo', '影相估熱量'), `${head(t('Estimate from a photo', '影相估熱量'))}<div id="ps" class="photo-est"></div>`), ps = box.querySelector('#ps');
+    const b64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
+    const pick = (id, label, cam) => `<label class="file-btn">${cam ? ICON.camera(20) + ' ' : ''}${label}<input type="file" id="${id}" accept="image/*" ${cam ? 'capture="environment"' : ''}></label>`;
+    const say = msg => bad(box, msg), clear = () => box.querySelector('.error')?.remove();
+    const take = async (e, set) => { const f = e.target.files[0]; if (!f) return; clear(); try { const { full } = await shrinkPhoto(f); set({ data: await b64(full), url: URL.createObjectURL(full) }); start(); } catch (err) { say(err.message); } };
+    const WHY = { day: ['That’s your 5 photos for today. Search or type it in instead.', '今日 5 張用晒，可以改用搜尋或者自己入。'], month: ['The group’s photos for this month are used up.', '今個月嘅相片額度用晒。'], age: ['Photo estimates are for 18 and over. Fill in your age on the Me page.', '影相估算要滿 18 歲先用得，請喺「我」頁填年齡。'],
+      off: ['Photo estimates aren’t turned on for you.', '你未開通影相估算。'], ai: ['The AI didn’t answer. Try again in a minute; it didn’t use up a go.', 'AI 冇回應，等一分鐘再試，唔會扣次數。'], net: ['No connection. Check your signal and try again.', '連唔到線，檢查吓網絡再試。'], photo: ['That photo couldn’t be used. Try another one.', '呢張相用唔到，試吓第二張。'] };
+    function start() {
+      ps.innerHTML = main ? `<div class="shots"><img src="${main.url}" alt="${t('Your meal', '你嗰餐')}">${left ? `<img src="${left.url}" alt="${t('What was left', '食剩嘅')}">` : ''}</div>
+          ${field('pn', t('Anything the photo can’t show? (optional)', '有咩影唔到？（可以唔填）'), box.dataset.note || '', `maxlength="300" placeholder="${t('e.g. half the rice, no sauce', '例如：飯得半碗、走汁')}"`)}
+          <button id="go">${t('Estimate', '估吓')}</button><div class="row">${pick('left', left ? t('Change leftovers photo', '換食剩嘅相') : t('Add leftovers photo', '加食剩嘅相'), true)}<button class="ghost" id="other">${t('Different photo', '換第二張')}</button></div>`
+        : `<div class="row">${pick('cam', t('Take photo', '影相'), true)}${pick('lib', t('Choose photo', '揀相'), false)}</div>
+          <p class="muted small">${t('Put a fork, spoon or your hand next to the plate so the size is easier to judge.', '擺隻匙羹、叉或者隻手喺碟邊，份量會估得準啲。')}</p>`;
+      ps.insertAdjacentHTML('beforeend', `<p class="muted small">${t('The photo is sent to Google Gemini to estimate it. This app doesn’t keep it. Leave people out of the picture.', '張相會傳去 Google Gemini 估算，本 app 唔會儲存。唔好影到人。')}</p>`);
+      ps.querySelector('#cam')?.addEventListener('change', e => take(e, x => { main = x; })); ps.querySelector('#lib')?.addEventListener('change', e => take(e, x => { main = x; }));
+      ps.querySelector('#left')?.addEventListener('change', e => { box.dataset.note = ps.querySelector('#pn').value; take(e, x => { left = x; }); });
+      ps.querySelector('#other')?.addEventListener('click', () => { main = left = null; clear(); start(); });
+      ps.querySelector('#go')?.addEventListener('click', go);
+    }
+    async function go() {
+      if (busy) return; busy = true; clear(); box.dataset.note = ps.querySelector('#pn').value.trim();
+      const btn = ps.querySelector('#go'); btn.disabled = true; btn.textContent = t('Looking at your food…', '睇緊你食乜…');
+      try {
+        const r = await api.foodPhoto({ photo: main.data, left: left?.data, note: box.dataset.note }); goes = r.left;
+        if (!r.food) { say(t('No food found in that photo.', '張相搵唔到食物。')); start(); }
+        else { items = r.items.map(i => ({ ...i, g: i.grams })); unsure = r.unsure; ate = 1; result(); }
+      } catch (err) { start(); say(t(...(WHY[err.code] || WHY.ai))); }
+      busy = false;
+    }
+    const at = i => { const k = i.g / i.grams * ate; return { kcal: i.kcal * k, protein: i.protein * k, carbs: i.carbs * k, fat: i.fat * k }; };
+    function result() {
+      const total = () => { const s = sum(items.map(at)), lo = items.reduce((a, i) => a + (i.g === i.grams ? i.kcal * i.low / i.grams : i.kcal * i.g / i.grams) * ate, 0), hi = items.reduce((a, i) => a + (i.g === i.grams ? i.kcal * i.high / i.grams : i.kcal * i.g / i.grams) * ate, 0);
+        ps.querySelector('#tot').innerHTML = `<b>${r0(s.kcal)}</b> kcal · ${t('protein', '蛋白質')} ${r0(s.protein)} g${hi - lo > 20 ? `<br><span class="muted small">${t('Could be', '可能係')} ${r0(lo)}–${r0(hi)} kcal</span>` : ''}`;
+        ps.querySelectorAll('[data-k]').forEach(x => { x.textContent = `${r0(at(items[+x.dataset.k]).kcal)} kcal`; }); ps.querySelector('#save').disabled = !items.length || items.some(i => !(i.g > 0 && i.g <= 3000)); };
+      ps.innerHTML = `<p class="muted small">${t('A guess from one photo. Check the weights before you save.', '呢個係睇相估，儲存之前睇吓克數啱唔啱。')}${t(unsure.en, unsure.zh) ? ` ${esc(t(unsure.en, unsure.zh))}` : ''}</p>
+        ${items.map((i, n) => `<div class="est-row"><span><b>${esc(t(i.en, i.zh))}</b><small class="muted" data-k="${n}"></small></span><label><input inputmode="decimal" value="${i.g}" data-n="${n}" aria-label="${esc(t(`${i.en}, grams`, `${i.zh}，克數`))}"><span>g</span></label><button type="button" class="ghost x" data-rm="${n}" aria-label="${esc(t(`Remove ${i.en}`, `刪除${i.zh}`))}">✕</button></div>`).join('')}
+        ${left ? '' : `<p><b>${t('How much did you eat?', '你食咗幾多？')}</b></p><div class="chips wrap">${[[1, t('All', '食晒')], [.75, '¾'], [.5, t('Half', '一半')], [.25, '¼']].map(([v, l]) => `<button type="button" data-ate="${v}" class="${ate === v ? 'on' : ''}" aria-pressed="${ate === v}">${l}</button>`).join('')}</div>`}
+        <p class="food-live" id="tot" aria-live="polite"></p>${mealChips(m)}<button id="save">${t('Add', '加入')}</button>
+        <button class="ghost" id="redo">${t('Something’s wrong, estimate again', '估錯咗，補充再估')}${goes != null ? ` (${t(`${goes} left today`, `今日仲有 ${goes} 次`)})` : ''}</button>`;
+      total(); wireMeal(ps, () => m, v => { m = v; });
+      ps.querySelectorAll('[data-n]').forEach(x => x.oninput = () => { items[+x.dataset.n].g = num(x.value) || 0; total(); });
+      ps.querySelectorAll('[data-rm]').forEach(x => x.onclick = () => { items.splice(+x.dataset.rm, 1); result(); });
+      ps.querySelectorAll('[data-ate]').forEach(x => x.onclick = () => { ate = +x.dataset.ate; result(); });
+      ps.querySelector('#redo').onclick = () => { start(); ps.querySelector('#pn').focus(); };
+      ps.querySelector('#save').onclick = async e => {
+        e.currentTarget.disabled = true;
+        const rows = items.map(i => { const x = at(i); return { meal: m, name: t(i.en, i.zh).slice(0, 80), food_id: null, grams: Math.max(0.1, r1(i.g * ate)), kcal: r1(x.kcal), protein: r1(x.protein), carbs: r1(x.carbs), fat: r1(x.fat), source: 'photo' }; });
+        if (await add(rows, t(`Added to ${mealName(m).toLowerCase()}`, `加咗入${mealName(m)}`))) box.remove(); else total();
+      };
+    }
+    start();
+  }
+
   // ---------- targets ----------
   function targetSheet() {
     const box = sheet(t('Daily targets', '每日目標'), `<form>${head(t('Daily targets', '每日目標'))}
-      <p class="muted small">${tg.minor ? t('Under 18 there’s no calorie target: growing bodies need enough food. You can still track protein.', '未滿 18 歲唔會設熱量目標，發育期要食得夠。蛋白質仍然可以記。') : tg.auto ? t(`From your details and goal: about ${r0(tg.auto.kcal)} kcal and ${r0(tg.auto.protein)} g protein. Leave blank to use that.`, `按你嘅資料同目標計：大約 ${r0(tg.auto.kcal)} kcal、${r0(tg.auto.protein)} g 蛋白質。留空就用呢個。`) : t('Set your own, or fill in height, age and weight on the Me and Progress pages to have it worked out.', '自己定，或者喺「我」同「進度」填埋身高、年齡同體重，就會自動計。')}</p>
-      <div class="grid2">${tg.minor ? '' : field('tk', 'kcal', settings?.kcal_target ?? '', `inputmode="numeric" placeholder="${tg.auto ? Math.round(tg.auto.kcal) : ''}"`)}${field('tp', t('Protein g', '蛋白質 g'), settings?.protein_target ?? '', `inputmode="numeric" placeholder="${tg.auto ? Math.round(tg.auto.protein) : ''}"`)}</div>
+      <p class="muted small">${tg.minor ? t('Under 18 there’s no calorie target: growing bodies need enough food. You can still track protein.', '未滿 18 歲唔會設熱量目標，發育期要食得夠。蛋白質仍然可以記。') : tg.auto.protein ? t(`From your details and goal: about ${tg.auto.kcal ? `${r0(tg.auto.kcal)} kcal and ` : ''}${r0(tg.auto.protein)} g protein. Leave blank to use that.`, `按你嘅資料同目標計：大約 ${tg.auto.kcal ? `${r0(tg.auto.kcal)} kcal、` : ''}${r0(tg.auto.protein)} g 蛋白質。留空就用呢個。`) : t('Set your own, or fill in height, age and weight on the Me and Progress pages to have it worked out.', '自己定，或者喺「我」同「進度」填埋身高、年齡同體重，就會自動計。')}</p>
+      <div class="grid2">${tg.minor ? '' : field('tk', 'kcal', settings?.kcal_target ?? '', `inputmode="numeric" placeholder="${tg.auto.kcal || ''}"`)}${field('tp', t('Protein g', '蛋白質 g'), settings?.protein_target ?? '', `inputmode="numeric" placeholder="${tg.auto.protein || ''}"`)}</div>
+      <p class="muted small">${t('Pregnant, or have kidney problems? Ask your doctor how much protein is right for you.', '懷孕或者腎有問題，就要問醫生你適合食幾多蛋白質。')}</p>
       <button>${t('Save', '儲存')}</button><button type="button" class="ghost" id="hide">${t('Hide the Food tab', '收埋飲食分頁')}</button></form>`);
     box.querySelector('form').onsubmit = async e => {
       e.preventDefault(); const k = tg.minor ? null : num(box.querySelector('#tk').value), p = num(box.querySelector('#tp').value);

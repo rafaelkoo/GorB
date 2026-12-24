@@ -316,6 +316,16 @@ export const addMyFood = row => sb.from('my_foods').insert(row).select('id, name
 export const deleteMyFood = id => sb.from('my_foods').delete().eq('id', id).then(must);
 export const foodSettings = userId => sb.from('food_settings').select('show_tab, kcal_target, protein_target').eq('user_id', userId).maybeSingle().then(must);
 export const saveFoodSettings = (userId, fields) => sb.from('food_settings').upsert({ user_id: userId, ...fields, updated_at: new Date().toISOString() }, { onConflict: 'user_id' }).then(must);
+// photo estimate (Edge Function food-photo): the photo goes to the AI and is never stored
+export async function foodPhotoOn() {
+  try { const { data, error } = await sb.functions.invoke('food-photo', { body: { check: true } }); return !error && data?.on === true; } catch { return false; }
+}
+export async function foodPhoto(body) {
+  const { data, error } = await sb.functions.invoke('food-photo', { body });
+  if (!error) return data;
+  let code = 'net'; try { code = (await error.context.json()).code || 'ai'; } catch { /* no answer at all */ }
+  throw Object.assign(new Error(code), { code });
+}
 // body measurements (cm) and progress photos: always private
 export const measures = userId => sb.from('body_measures').select('part, logged_on, cm').eq('user_id', userId).order('logged_on').then(must);
 export const logMeasure = (userId, part, cm) => sb.from('body_measures').upsert({ user_id: userId, part, logged_on: ukToday(), cm }, { onConflict: 'user_id,part,logged_on' }).then(must);
