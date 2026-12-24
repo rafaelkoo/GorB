@@ -1267,5 +1267,13 @@ canvas.dex-shadow { filter: brightness(0) opacity(.45); }
 .heat i.l1, .heat-key i.l1 { background: #2c4a3a; } .heat i.l2, .heat-key i.l2 { background: #2f7049; } .heat i.l3, .heat-key i.l3 { background: #35a565; } .heat i.l4, .heat-key i.l4 { background: #8fe3b0; }
 .heat-m { display: grid; grid-template-columns: repeat(26, 1fr); font-size: .75rem; color: var(--dust); height: 1rem; } .heat-m span { white-space: nowrap; overflow: visible; }
 .heat-key { display: inline-flex; align-items: center; gap: 4px; } .heat-key i { width: 11px; }
-details.card.fold-in > .card { padding: 14px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; margin-top: 12px; }
+/* folded cards on Progress: title, the main point, and an arrow */
+.fold-card { padding: 0; display: block; }
+.fold-card > summary { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 10px 16px; cursor: pointer; list-style: none; }
+.fold-card > summary::-webkit-details-marker { display: none; }
+.fold-card > summary h3 { flex: 1; min-width: 0; } .fold-card > summary span.small { text-align: right; }
+.fold-card > summary .chev { font-size: 1.3rem; color: var(--dust); transition: transform .2s; } .fold-card[open] > summary .chev { transform: rotate(90deg); }
+.fold-body { display: grid; gap: 10px; padding: 2px 16px 16px; } .fold-body #musc { display: grid; gap: 10px; }
+.fold-body > .card { padding: 14px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+@media (prefers-reduced-motion: reduce) { .fold-card > summary .chev { transition: none; } }
 .easy-week { border-left-color: var(--blue); }

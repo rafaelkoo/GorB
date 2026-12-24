@@ -34,6 +34,11 @@ export async function progScreen(user, view) {
 
 const volTxt = v => (v >= 10000 ? t(`${(v / 1000).toFixed(1)} t`, `${(v / 1000).toFixed(1)} 噸`) : `${Math.round(v).toLocaleString()} kg`);
 
+// a card that starts folded, with its main point beside the title; it remembers if you left it open
+const FOLD = 'gob_fold_p_';
+const isOpen = k => { try { return localStorage.getItem(FOLD + k) === '1'; } catch { return false; } };
+const foldCard = (k, title, hint, body) => `<details class="card fold-card" data-pf="${k}" ${isOpen(k) ? 'open' : ''}><summary><h3>${title}</h3><span class="muted small">${hint}</span><span class="chev" aria-hidden="true">›</span></summary><div class="fold-body">${body}</div></details>`;
+
 // ---------- training ----------
 async function trainView(user, head) {
   const today = api.ukToday(), weekStart = api.ukWeekStart();
@@ -52,6 +57,7 @@ async function trainView(user, head) {
   // the last 12 weeks: gym days, volume and sets
   const target = profile.days_per_week, weeks = Array.from({ length: 12 }, (_, i) => { const from = plus(weekStart, -7 * (11 - i)), to = plus(from, 6), s = sum(plus(from, -1), to); return { days: [...gym].filter(d => d >= from && d <= to).length, vol: Math.round(s.vol), sets: s.sets }; });
   const usual = weeks.slice(7, 11).filter(w => w.sets), avgSets = usual.length >= 3 ? usual.reduce((s, w) => s + w.sets, 0) / usual.length : 0, over = avgSets ? Math.round((weeks[11].sets / avgSets - 1) * 100) : 0;
+  const missed = muscleSets(rows, plus(today, -30), today).filter(x => !x.sets);
   const bal = balance(sessions, plus(today, -120));
   const latest = weights.at(-1) ? +weights.at(-1).weight_kg : null;
   const pbs = BIG_FOUR.map(id => [id, prOf(sessions[id] || []).kg]), total = pbs.reduce((s, x) => s + x[1], 0);
@@ -65,18 +71,19 @@ async function trainView(user, head) {
       ${old.length ? `<details class="fold-in"><summary>${t(`Done before (${old.length})`, `以前做過（${old.length}）`)}</summary><div class="lifts">${old.map(line).join('')}</div></details>` : ''}</section>
     <section class="card" id="cal"></section>
     <section class="card" id="weeks"></section>
-    ${rows.length ? '<section class="card" id="musc"></section>' : ''}
-    ${a.sets || b.sets ? `<section class="card"><div class="card-head"><h3>${t('Last 30 days', '最近 30 日')}</h3>${change == null ? '' : `<span class="small ${change >= 0 ? 'trend up' : 'muted'}">${t(`${change >= 0 ? '+' : ''}${change}% volume vs the 30 before`, `總容量比之前 30 日${change >= 0 ? '多' : '少'} ${Math.abs(change)}%`)}</span>`}</div>
-      <div class="stats"><div><span class="muted">${t('Volume', '總容量')}</span><b>${volTxt(a.vol)}</b></div>
-        <div><span class="muted">${t('Sets', '組數')}</span><b>${a.sets}</b></div><div><span class="muted">PR</span><b>${prs.filter(p => p.date > plus(today, -30)).length}</b></div></div></section>` : ''}
-    ${prs.length ? `<section class="card"><h3>${t('Latest PRs', '最近 PR')}</h3><div>${prs.slice(0, 5).map(p => `<button class="cal-ex" data-open="${p.id}"><span>${esc(exName(p.id))}<br><small class="muted">${esc(fmtDay(p.date))}</small></span><span class="pr-n"><b>${isClimb(p.id) ? vGrade(p.kg) : kg(p.kg)}</b><small class="trend up">${isClimb(p.id) ? t(`was ${vGrade(p.was)}`, `之前 ${vGrade(p.was)}`) : `+${+(p.kg - p.was).toFixed(2)}`}</small></span></button>`).join('')}</div></section>` : ''}
-    ${bal ? `<section class="card"><h3>${t('Strength balance', '力量平衡')}</h3>
+    ${rows.length ? foldCard('musc', t('Muscles', '練咗邊啲肌肉'), missed.length ? t(`${missed.length} not trained in 30 days`, `30 日內有 ${missed.length} 組未練`) : t('All trained in 30 days', '30 日內全部有練'), '<div id="musc"></div>') : ''}
+    ${a.sets || b.sets ? foldCard('m30', t('Last 30 days', '最近 30 日'), change == null ? volTxt(a.vol) : t(`Volume ${change >= 0 ? '+' : ''}${change}%`, `總容量${change >= 0 ? '多咗' : '少咗'} ${Math.abs(change)}%`), `<div class="stats"><div><span class="muted">${t('Volume', '總容量')}</span><b>${volTxt(a.vol)}</b></div>
+        <div><span class="muted">${t('Sets', '組數')}</span><b>${a.sets}</b></div><div><span class="muted">PR</span><b>${prs.filter(p => p.date > plus(today, -30)).length}</b></div></div>${change == null ? '' : `<p class="muted small">${t('Compared with the 30 days before', '同之前 30 日比較')}</p>`}`) : ''}
+    ${prs.length ? foldCard('prs', t('Latest PRs', '最近 PR'), `${esc(exName(prs[0].id))} ${isClimb(prs[0].id) ? vGrade(prs[0].kg) : kg(prs[0].kg)}`, `<div>${prs.slice(0, 5).map(p => `<button class="cal-ex" data-open="${p.id}"><span>${esc(exName(p.id))}<br><small class="muted">${esc(fmtDay(p.date))}</small></span><span class="pr-n"><b>${isClimb(p.id) ? vGrade(p.kg) : kg(p.kg)}</b><small class="trend up">${isClimb(p.id) ? t(`was ${vGrade(p.was)}`, `之前 ${vGrade(p.was)}`) : `+${+(p.kg - p.was).toFixed(2)}`}</small></span></button>`).join('')}</div>`) : ''}
+    ${bal ? foldCard('bal', t('Strength balance', '力量平衡'), bal.behind ? t(`${esc(exName(bal.behind.id))} behind`, `${esc(exName(bal.behind.id))}落後`) : t('In balance', '平均'), `
       <p>${bal.behind ? t(`${esc(exName(bal.behind.id))} is behind the rest by about ${kg(bal.behind.gap)}`, `${esc(exName(bal.behind.id))}落後咗，大約差 ${kg(bal.behind.gap)}`) : t('Your main lifts are in balance', '你啲主要動作幾平均')}</p>
       <div class="cov">${bal.lifts.map(l => `<div class="cov-row bal"><span>${esc(exName(l.id))}</span><span class="bar ${l.pct >= 90 ? 'hit' : 'warn'}" role="img" aria-label="${l.pct}%"><i style="width:${Math.min(100, Math.round(l.pct / 1.3))}%"></i></span><b>${kg(l.e1)}</b></div>`).join('')}</div>
-      <p class="muted small">${t('Est. 1RM from the last 4 months against common proportions (squat 100, deadlift 120, bench 75, row 60, overhead press 45). People differ, so treat it as a rough guide.', '用最近 4 個月嘅估算 1RM，對比常見比例（深蹲 100、硬舉 120、臥推 75、划船 60、肩推 45）。每個人身形唔同，只係大概參考。')}</p></section>` : ''}
-    ${total ? `<details class="card fold-in"><summary>${t('Personal bests and strength level', '個人最佳同力量等級')}</summary><div class="pbs">${pbs.map(([id, v]) => `<div><span class="muted">${esc(exName(id))}</span><b>${v ? kg(v) : '—'}</b></div>`).join('')}
-      <div class="total"><span class="muted">${t('Total', '總和')}</span><b>${kg(total)}</b></div></div>${strengthCardHtml(rows, latest, bp || {})}</details>` : strengthCardHtml(rows, latest, bp || {})}`);
+      <p class="muted small">${t('Est. 1RM from the last 4 months against common proportions (squat 100, deadlift 120, bench 75, row 60, overhead press 45). People differ, so treat it as a rough guide.', '用最近 4 個月嘅估算 1RM，對比常見比例（深蹲 100、硬舉 120、臥推 75、划船 60、肩推 45）。每個人身形唔同，只係大概參考。')}</p>`) : ''}
+    ${total ? foldCard('pbs', t('Personal bests and strength level', '個人最佳同力量等級'), t(`Total ${kg(total)}`, `總和 ${kg(total)}`), `<div class="pbs">${pbs.map(([id, v]) => `<div><span class="muted">${esc(exName(id))}</span><b>${v ? kg(v) : '—'}</b></div>`).join('')}
+      <div class="total"><span class="muted">${t('Total', '總和')}</span><b>${kg(total)}</b></div></div>${strengthCardHtml(rows, latest, bp || {})}`) : strengthCardHtml(rows, latest, bp || {})}`);
   el.querySelectorAll('[data-open]').forEach(x => x.onclick = () => openExercise(user, x.dataset.open, 'prog'));
+
+  el.querySelectorAll('[data-pf]').forEach(d => d.addEventListener('toggle', () => { try { localStorage.setItem(FOLD + d.dataset.pf, d.open ? '1' : '0'); } catch { /* private mode */ } }));
 
   const wk = el.querySelector('#weeks'), drawWeeks = () => {
     const by = weekBy, vs = weeks.map(w => w[by]), top = by === 'days' ? 7 : Math.max(1, ...vs), tons = by === 'vol' && top >= 1000, short = v => (tons ? (v / 1000).toFixed(top >= 20000 ? 0 : 1) : v);
@@ -91,8 +98,8 @@ async function trainView(user, head) {
   drawWeeks();
   const mu = el.querySelector('#musc'), drawMusc = () => {
     const n = musc === 'week' ? 0 : +musc, m = n ? muscleSets(rows, plus(today, -n), today) : null, top = m ? Math.max(1, ...m.map(x => x.sets)) : 1;
-    mu.innerHTML = `<div class="card-head"><h3>${t('Muscles', '練咗邊啲肌肉')}</h3><span class="muted small">${n ? t('sets a week', '每週組數') : t('sets / target', '組數 / 目標')}</span></div>
-      <div class="chips">${[['week', t('This week', '今個星期')], ['30', t('30 days', '30 日')], ['90', t('90 days', '90 日')]].map(([k, l]) => `<button data-mu="${k}" class="${k === musc ? 'on' : ''}" aria-pressed="${k === musc}">${l}</button>`).join('')}</div>
+    mu.innerHTML = `<div class="chips">${[['week', t('This week', '今個星期')], ['30', t('30 days', '30 日')], ['90', t('90 days', '90 日')]].map(([k, l]) => `<button data-mu="${k}" class="${k === musc ? 'on' : ''}" aria-pressed="${k === musc}">${l}</button>`).join('')}</div>
+      <p class="muted small">${n ? t('Sets a week', '平均每週組數') : t('Sets / target', '組數 / 目標')}</p>
       ${!n ? coverageRows(coverage(rows, weekStart)) : `<div class="cov">${m.filter(x => x.sets).map(x => `<div class="cov-row mus"><span>${esc(t(x.en, x.zh))}</span><span class="bar"><i style="width:${Math.max(3, Math.round(x.sets / top * 100))}%"></i></span><b>${(x.sets / (n / 7)).toFixed(1)}</b><small class="muted">${x.ago === 0 ? t('today', '今日') : t(`${x.ago}d ago`, `${x.ago} 日前`)}</small></div>`).join('')}</div>
         ${m.some(x => !x.sets) ? `<p class="advice behind">${t(`Not trained in this time: ${m.filter(x => !x.sets).map(x => x.en).join(', ')}`, `呢段時間未練：${m.filter(x => !x.sets).map(x => x.zh).join('、')}`)}</p>` : ''}
         <p class="muted small">${t('A set counts fully for the main muscle and half for the helpers.', '每組計主要肌肉一組，協助嘅肌肉計半組。')}</p>`}`;
