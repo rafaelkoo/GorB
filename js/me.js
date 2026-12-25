@@ -47,7 +47,7 @@ export function proteinFor(b, w) {
 // Never below 1,200 (women) or 1,500; under 18 there is no calorie target at all.
 export function foodTargets(b, w, s) {
   const minor = b.age != null && b.age < 18, plan = PLAN[b.goal_id], m = maintenance(b, w), low = b.sex === 'female' ? 1200 : 1500;
-  pro = minor ? null : proteinFor(b, w), auto = { kcal: m && !minor ? Math.round(Math.max(low, m + (plan ? plan.kcal : 0)) / 10) * 10 : null, protein: pro?.g || null };
+  const pro = minor ? null : proteinFor(b, w), auto = { kcal: m && !minor ? Math.round(Math.max(low, m + (plan ? plan.kcal : 0)) / 10) * 10 : null, protein: pro?.g || null };
   return { minor, pro, auto, kcal: minor ? null : s.kcal_target || auto.kcal, protein: s.protein_target || auto.protein };
 }
 
