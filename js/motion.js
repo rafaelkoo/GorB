@@ -11,6 +11,7 @@ let entering = false;
 export function markRoute() { entering = true; }
 
 export function initMotion(app) {
+  initTaps();
   new MutationObserver(() => {
     dropOld();
     if (!entering) return;
@@ -71,4 +72,31 @@ export function btnDone(btn, label) {
 export function btnReset(btn) {
   if (!btn || btn._label == null) return;
   btn.classList.remove('is-loading', 'is-done'); btn.disabled = false; btn.innerHTML = btn._label; btn._label = null;
+}
+
+// The highlight behind the chosen item is its ::before, so it can glide from the old place to the new one even
+// though both bars are redrawn from scratch.
+function glide(el, from, ms) {
+  const to = el.getBoundingClientRect(), dx = from.left - to.left;
+  if (!to.width || Math.abs(dx) < 2) return false;
+  const s = from.width / to.width, far = 1 + Math.min(.35, Math.abs(dx) / 700);   // stretches a little on the way, like a drop
+  el.animate([{ transform: `translateX(${dx}px) scaleX(${s})` }, { transform: `translateX(${dx * .35}px) scale(${far}, .9)`, offset: .4 }, { transform: 'none' }], { duration: ms, easing: OUT, pseudoElement: '::before' });
+  return true;
+}
+const hop = el => el.animate([{ transform: 'none' }, { transform: 'translateY(-5px) scale(1.14)', offset: .4 }, { transform: 'translateY(1px) scale(.97)', offset: .75 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
+// bottom bar: the orange drop slides to the new page and its icon hops
+export function dockSlide(bar, was) {
+  const on = bar.querySelector('a.on .ti'); if (!on || !was?.width || calm() || !on.animate) return;
+  if (glide(on, was, 460)) hop(on.querySelector('svg'));
+}
+function initTaps() {
+  document.addEventListener('click', e => {
+    if (calm() || !Element.prototype.animate) return;
+    const dock = e.target.closest?.('#tabs a.on .ti, #tabs a.on'); if (dock) { hop(dock.closest('a').querySelector('svg')); return; }   // already here
+    // two- to four-way switches: wait for the redraw, then slide the raised part across
+    const item = e.target.closest?.('.seg > *'), old = item?.parentElement.querySelector('.on'); if (!item || !old || old === item) return;
+    const from = old.getBoundingClientRect(), name = item.textContent, t0 = performance.now();
+    const look = now => { const on = [...document.querySelectorAll('.seg > .on')].find(x => x.textContent === name); if (on && glide(on, from, 380)) return; if (now - t0 < 900) requestAnimationFrame(look); };
+    requestAnimationFrame(look);
+  }, true);
 }

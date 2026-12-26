@@ -38,7 +38,7 @@ main > * { min-width: 0; }
 .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; background: var(--mat); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 .tabs a { flex: 1; display: grid; justify-items: center; gap: 2px; padding: 9px 0 10px; color: var(--dust); text-decoration: none; font-size: .78rem; font-weight: 600; }
 .tabs a.on { color: var(--chalk); }
-.tabs a.on svg { color: var(--red); }
+.tabs a.on svg { color: var(--red); } .tabs .ti { position: relative; display: grid; font-style: normal; }
 
 /* ---------- page parts ---------- */
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 4px 0 2px; }

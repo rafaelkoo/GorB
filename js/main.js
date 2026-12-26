@@ -24,7 +24,7 @@ import { groupsHome, joinPreview, groupSettings } from './groups.js';
 import { applyTheme } from './theme.js';
 import { t, getLang, setLang, hasChosenLang } from './i18n.js';
 import { ICON } from './icons.js';
-import { initMotion, markRoute } from './motion.js';
+import { dockSlide, initMotion, markRoute } from './motion.js';
 import { registerCustom } from './exercises.js';
 import { customExercises, chatUnread, foodSettings } from './supa.js';
 
@@ -49,13 +49,15 @@ const GAME_PAGES = new Set(['game', 'tower', 'pets', 'shop', 'lair', 'dex', 'mov
 function drawTabs(page) {
   const g = store.get('gob_last_group');
   const on = GAME_PAGES.has(page) ? 'me' : { log: 'log', plan: 'log', lib: 'log', food: 'food', prog: 'chart', review: 'chart', me: 'me' }[page] || 'group';
-  const tab = (id, href, label) => `<a href="${href}" class="${on === id ? 'on' : ''}" ${on === id ? 'aria-current="page"' : ''}>${ICON[id](22)}<span>${label}</span></a>`;
-  document.getElementById('tabs').innerHTML =
+  const tab = (id, href, label) => `<a href="${href}" class="${on === id ? 'on' : ''}" ${on === id ? 'aria-current="page"' : ''}><i class="ti">${ICON[id](22)}</i><span>${label}</span></a>`;
+  const bar = document.getElementById('tabs'), was = bar.querySelector('a.on .ti')?.getBoundingClientRect();
+  bar.innerHTML =
     tab('group', g ? `#/g/${g}` : '#/all', t('Group', 'Group')) +
     tab('log', '#/log', t('Log', '記錄')) +
     (foodOn() ? tab('food', '#/food', t('Food', '飲食')) : '') +
     tab('chart', '#/prog', t('Progress', '進度')) +
     tab('me', '#/me', t('Me', '我'));
+  dockSlide(bar, was);
   chatDot();
 }
 // red dot on the Group tab when any of your group chats has unread messages

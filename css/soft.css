@@ -29,7 +29,9 @@
 .soft .chips button { background: var(--floor); color: var(--dust); border-color: var(--line); box-shadow: var(--raise-s); } .soft .chips button.on { background: var(--chalk); color: var(--floor); border-color: var(--chalk); box-shadow: none; }
 .soft .chips.scroll { margin: -6px -16px; padding: 6px 16px; } .soft .chips { gap: 9px; }
 .soft .seg { background: var(--track); border-color: transparent; box-shadow: var(--press); } .soft .seg :is(button, a) { background: none; box-shadow: none; color: var(--dust); font-weight: 600; }
-.soft .seg :is(button, a).on { background: var(--floor); color: var(--chalk); box-shadow: var(--raise-s); font-weight: 700; }
+.soft .seg { isolation: isolate; } .soft .seg > * { position: relative; border-radius: 999px; } .soft .seg :is(button, a).on { color: var(--chalk); font-weight: 700; }
+.soft .seg > .on::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--floor); box-shadow: var(--raise-s); }
+.soft .seg > :not(.on):active { box-shadow: var(--press); color: var(--chalk); transform: scale(.97); filter: none; }
 .soft .switch input { background: var(--track); box-shadow: var(--press); border: 1px solid var(--ctl-edge); } .soft .switch input::before { background: var(--dust); top: 2px; left: 2px; } .soft .switch input:checked { background: var(--fill); border-color: transparent; } .soft .switch input:checked::before { background: #fff; }
 
 /* liquid bars: a channel with a glossy fill. Grey, and orange on the card that is about now */
@@ -40,7 +42,9 @@
 
 /* the dock floats, and keeps its words: five icons alone are guesswork */
 .soft .tabs { left: 16px; right: 16px; bottom: max(8px, env(safe-area-inset-bottom)); max-width: 460px; margin: 0 auto; padding: 6px 8px; border: 1px solid var(--edge); border-radius: 26px; box-shadow: 0 10px 26px var(--sd), -4px -4px 12px var(--sl); }
-.soft .tabs a { padding: 0; gap: 1px; min-height: 48px; font-size: .75rem; } .soft .tabs a svg { box-sizing: content-box; padding: 3px 13px; border-radius: 12px; transition: background-color .3s ease; } .soft .tabs a.on svg { color: var(--red-ink); background: #f86d39; box-shadow: 0 4px 12px var(--glow); }
+.soft .tabs a { padding: 0; gap: 1px; min-height: 48px; font-size: .75rem; } .soft .tabs .ti { padding: 3px 13px; border-radius: 12px; } .soft .tabs a.on svg { color: var(--red-ink); }
+.soft .tabs a.on .ti::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 12px; background: #f86d39; box-shadow: 0 4px 12px var(--glow); }
+.soft .tabs a:active .ti { box-shadow: var(--press); background: var(--track); } .soft .tabs a.on:active .ti { background: none; box-shadow: none; } .soft .tabs a.on:active .ti::before { filter: brightness(.9); }
 .soft .sheet-in { border-radius: 28px 28px 0 0; padding: 20px 20px max(20px, env(safe-area-inset-bottom)); gap: 14px; }
 @media (prefers-reduced-motion: reduce) { .soft *, .soft *::after { transition: none !important; } }
 
@@ -73,3 +77,9 @@
 .soft .tabs a.on .tab-dot { background: var(--red-ink); box-shadow: 0 0 0 2px #f86d39; }
 .soft .guide .tag { background: #2563c9; } .soft .type-badge { color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.55); }
 .soft.light .hero-text .status { color: #17633a; } .soft.light .today-chip .face { filter: none; } .soft.light .today-chip .face.in { color: #fff; }
+
+/* Android paints its own blue square on every tap. Off, and each thing answers in its own shape instead */
+.soft { -webkit-tap-highlight-color: transparent; }
+.soft :is(a:not(.tabs a, .seg a, .cta, .button), summary, .lift, .food-row, .fold-btn, .link-btn):active { opacity: .6; }
+.soft :is(.cta, .button, button:not([class])):active:not(:disabled) { box-shadow: inset 0 3px 8px rgba(0,0,0,.28); }
+.soft :is(input[type=checkbox], input[type=radio], .file-btn, label.switch):active { filter: brightness(1.15); }
