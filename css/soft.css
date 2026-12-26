@@ -52,3 +52,4 @@
 .soft .page-head .avatar { color: #fff; background: #1f5fc4; }
 .soft.light .danger { color: #b3261e !important; border-color: #d9a7a2 !important; } .soft.light .cal i { color: #646b75; }
 .soft .badge { color: var(--red-ink); } .soft.light .today-chip .face { filter: brightness(.72); }
+.soft.light .str-lv { color: var(--chalk); background: var(--mat-2); }
