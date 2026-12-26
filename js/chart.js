@@ -39,7 +39,8 @@ export function lineChart(points, { fmt = v => String(v), goal = null, label = '
       <text x="${L}" y="164">${esc(points[0].label)}</text><text x="${R}" y="164" text-anchor="end">${esc(points.at(-1).label)}</text></svg></div>`;
 }
 
-export function wireCharts(root) {
+// still: a redraw after saving shows the new number at once, with no replay
+export function wireCharts(root, still = false) {
   root.querySelectorAll('.lc').forEach(box => {
     const pts = JSON.parse(box.dataset.lc), svg = box.querySelector('svg');
     const show = i => {
@@ -56,7 +57,7 @@ export function wireCharts(root) {
     svg.addEventListener('pointerdown', e => { stop(); at(e); });
     svg.addEventListener('pointermove', e => { if (e.buttons) at(e); });
     show(pts.length - 1);
-    const stop = drawLine(box, pts.map(p => p[3]), show);
+    const stop = still ? () => {} : drawLine(box, pts.map(p => p[3]), show);
   });
 }
 

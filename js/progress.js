@@ -144,12 +144,12 @@ async function trainView(user, head) {
 }
 
 // ---------- body (private) ----------
-async function bodyView(user, head) {
+async function bodyView(user, head, still = false) {
   const today = api.ukToday();
   // measurements and photos arrive with migration 070; the page still works without them
   const [weights, bp, all, photos] = await Promise.all([api.weights(user.id), api.bodyProfile(user.id), api.measures(user.id).catch(() => []), api.progressPhotos(user.id).catch(() => [])]);
   const b = bp || {}, latest = weights.at(-1) ? +weights.at(-1).weight_kg : null, first = weights[0] ? +weights[0].weight_kg : null, goalW = b.goal_weight_kg != null ? +b.goal_weight_kg : null;
-  const again = () => bodyView(user, head).catch(showError);
+  const again = () => bodyView(user, head, true).catch(showError);
   const list = all.filter(x => x.part === part), last = list.at(-1);
   const wPts = weights.map(w => ({ v: +w.weight_kg, label: fmtDay(w.logged_on), day: w.logged_on }));
   const adv = bodyAdvice(weights, goalW, b.goal_date, maintenance(b, latest), today);
@@ -174,7 +174,7 @@ async function bodyView(user, head) {
         : `<p class="muted">${t('Take one now and another in a month. Same spot, same light.', '而家影一張，一個月後再影。同一個位、同一個光。')}</p>`}
       <label class="file-btn">${ICON.camera(20)} ${t('Add a photo', '加相')}<input type="file" id="pp" accept="image/*"></label>
       <p class="muted small">${t('Nobody in your groups can open these.', 'Group 入面冇人睇到呢啲相。')}</p></section>`);
-  wireCharts(el);
+  wireCharts(el, still);
   const wire = root => root.querySelectorAll('[data-pp]').forEach(x => x.onclick = () => photoSheet(photos.find(p => p.id === x.dataset.pp), again));
   wire(el);
   el.querySelector('#ppAll')?.addEventListener('toggle', async e => {

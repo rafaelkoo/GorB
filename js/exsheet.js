@@ -56,7 +56,7 @@ export async function openExercise(user, id, tab = 'how', who = user.id) {
     box.querySelector('#close').onclick = closeExercise;
     box.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; draw(); });
     if (tab === 'how' && ex.move) mount();
-    wireCharts(box);
+    const view = `${id}|${tab}|${metric}|${range}`; wireCharts(box, box.dataset.view === view); box.dataset.view = view;
     box.querySelectorAll('[data-met]').forEach(b => b.onclick = () => { metric = b.dataset.met; draw(); });
     box.querySelectorAll('[data-rng]').forEach(b => b.onclick = () => { range = +b.dataset.rng; draw(); });
     box.querySelector('#ruleBtn')?.addEventListener('click', () => { const it = findItem(planObj, id); ruleSheet(user, id, exName(id), planObj, it ? [it.lo || it.reps, it.reps] : [], () => { if (box) draw(); }); });
