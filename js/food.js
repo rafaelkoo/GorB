@@ -192,7 +192,7 @@ export async function foodScreen(user, dayArg) {
   // ---------- from a photo ----------
   // your own Gemini key first; otherwise the app's own estimator, for the people it is switched on for
   const openPhoto = meal => (getKey(user.id) || photoOn ? photoSheet(meal) : keySheet(meal));
-  const KEYWHY = { key: ['Google didn’t accept that key. Copy the whole key and try again.', 'Google 唔接受呢條 key。複製成條再試。'], net: ['No connection. Check your signal and try again.', '連唔到線，檢查吓網絡再試。'], store: ['This phone wouldn’t save the key. Private browsing may be on.', '部電話儲存唔到條 key，可能開咗私密瀏覽。'], quota: ['Google says this key is over its limit. Try again later.', 'Google 話呢條 key 用爆咗額度，遲啲再試。'] };
+  const KEYWHY = { key: ['Google didn’t accept that key. Copy the whole key and try again.', 'Google 唔接受呢條 key。複製成條再試。'], refused: ['Google turned that key down.', 'Google 拒絕咗呢條 key。'], busy: ['Google is busy. Try again in a minute.', 'Google 太忙，等一分鐘再試。'], net: ['No connection. Check your signal and try again.', '連唔到線，檢查吓網絡再試。'], store: ['This phone wouldn’t save the key. Private browsing may be on.', '部電話儲存唔到條 key，可能開咗私密瀏覽。'], quota: ['Google says this key is over its limit. Try again later.', 'Google 話呢條 key 用爆咗額度，遲啲再試。'] };
   function keySheet(meal) {
     const has = !!getKey(user.id), old = !(body?.age >= 18);
     const box = sheet(t('Your Gemini key', '你嘅 Gemini key'), `<form>${head(t('Photo estimates', '影相估熱量'), t('Uses your own Google Gemini key', '用你自己嘅 Google Gemini key'))}
@@ -220,7 +220,9 @@ export async function foodScreen(user, dayArg) {
     const take = async (e, set) => { const f = e.target.files[0]; if (!f) return; clear(); ps.setAttribute('aria-busy', 'true'); const lab = e.target.closest('label'); lab.dataset.wait = t('Opening…', '開緊…'); try { const { full } = await shrinkPhoto(f); set({ data: await b64(full), url: URL.createObjectURL(full) }); start(); } catch (err) { say(err.message); } finally { ps.removeAttribute('aria-busy'); delete lab.dataset.wait; e.target.value = ''; } };
     const WHY = { day: ['That’s your 5 photos for today. Search or type it in instead.', '今日 5 張用晒，可以改用搜尋或者自己入。'], month: ['The group’s photos for this month are used up.', '今個月嘅相片額度用晒。'], age: ['Photo estimates are for 18 and over. Fill in your age on the Me page.', '影相估算要滿 18 歲先用得，請喺「我」頁填年齡。'],
       key: ['Google no longer accepts your key. Tap “My key” to change it.', 'Google 唔再接受你條 key。撳「我條 key」更換。'], quota: ['Your Gemini key is over its limit for now. Try later, or search instead.', '你條 Gemini key 暫時用爆咗額度。遲啲再試，或者改用搜尋。'],
-      off: ['Photo estimates aren’t turned on for you.', '你未開通影相估算。'], ai: ['The AI didn’t answer. Try again in a minute; it didn’t use up a go.', 'AI 冇回應，等一分鐘再試，唔會扣次數。'], net: ['No connection. Check your signal and try again.', '連唔到線，檢查吓網絡再試。'], photo: ['That photo couldn’t be used. Try another one.', '呢張相用唔到，試吓第二張。'] };
+      off: ['Photo estimates aren’t turned on for you.', '你未開通影相估算。'], ai: ['The AI didn’t answer. Try again in a minute; it didn’t use up a go.', 'AI 冇回應，等一分鐘再試，唔會扣次數。'],
+      busy: ['Google is busy right now, and so was the backup. Try again in a few minutes, or search instead.', 'Google 而家太忙，後備都係。過幾分鐘再試，或者改用搜尋。'], slow: ['Google took too long to answer. Try again, or search instead.', 'Google 等太耐都未答。再試，或者改用搜尋。'],
+      refused: ['Google turned the request down. Send Rafael the line below.', 'Google 拒絕咗呢個請求。將下面嗰行傳畀 Rafael。'], gone: ['That Gemini model isn’t available to your key. Send Rafael the line below.', '你條 key 用唔到呢個 Gemini 模型。將下面嗰行傳畀 Rafael。'], unread: ['Gemini’s answer couldn’t be read. Try again, or take the photo from another angle.', '讀唔到 Gemini 嘅答案。再試，或者換個角度影。'], net: ['No connection. Check your signal and try again.', '連唔到線，檢查吓網絡再試。'], photo: ['That photo couldn’t be used. Try another one.', '呢張相用唔到，試吓第二張。'] };
     function start() {
       ps.innerHTML = main ? `<div class="shots"><img src="${main.url}" alt="${t('Your meal', '你嗰餐')}">${left ? `<img src="${left.url}" alt="${t('What was left', '食剩嘅')}">` : ''}</div>
           ${field('pn', t('Anything the photo can’t show? (optional)', '有咩影唔到？（可以唔填）'), box.dataset.note || '', `maxlength="300" placeholder="${t('e.g. half the rice, no sauce', '例如：飯得半碗、走汁')}"`)}
@@ -243,7 +245,7 @@ export async function foodScreen(user, dayArg) {
         const r = getKey(user.id) ? await askOwn(user.id, ask) : await api.foodPhoto(ask); goes = r.left ?? null;
         if (!r.food) { say(t('No food found in that photo.', '張相搵唔到食物。')); start(); }
         else { items = r.items.map(i => ({ ...i, g: i.grams })); unsure = r.unsure; ate = 1; result(); }
-      } catch (err) { start(); say(t(...(WHY[err.code] || WHY.ai))); }
+      } catch (err) { start(); say(t(...(WHY[err.code] || WHY.ai))); if (err.why) { const s = document.createElement('small'); s.className = 'why'; s.textContent = err.why; box.querySelector('.error')?.append(s); } }
       busy = false;
     }
     const at = i => { const k = i.g / i.grams * ate; return { kcal: i.kcal * k, protein: i.protein * k, carbs: i.carbs * k, fat: i.fat * k }; };

@@ -27,8 +27,7 @@ export async function ask(key: string, model: string | undefined, photo: string,
     method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(45_000),
     body: JSON.stringify({ contents, generationConfig: { maxOutputTokens: 8192, ...format } })
   });
-  let r = await call({ responseFormat: { text: { mimeType: 'application/json', schema } } });
-  if (r.status === 400) r = await call({ responseMimeType: 'application/json', responseJsonSchema: schema });   // the older name for the same setting
+  const r = await call({ responseMimeType: 'application/json', responseJsonSchema: schema, thinkingConfig: { thinkingLevel: 'low' } });
   if (!r.ok) throw new Error(`Gemini ${r.status}`);
   const parts = (await r.json())?.candidates?.[0]?.content?.parts ?? [];
   return JSON.parse(parts.filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? '').join(''));

@@ -1304,3 +1304,4 @@ canvas.dex-shadow { filter: brightness(0) opacity(.45); }
 
 .key-steps { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
 .new-ver { position: fixed; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 2px); transform: translateX(-50%); z-index: 90; min-height: 44px; padding: 10px 20px; white-space: nowrap; }
+.error .why { display: block; margin-top: 6px; opacity: .8; font-size: .8rem; overflow-wrap: anywhere; }

@@ -2,7 +2,7 @@
 // Bump VERSION whenever app files change so phones pick up the new copy (and APP_VERSION in js/config.js to match).
 // GitHub Pages lets phones reuse a file for 10 minutes without asking, so every request here says "check first":
 // otherwise a phone that updates right after a release gets a mix of new and old files.
-const VERSION = 'gob-v0.94.2';
+const VERSION = 'gob-v0.94.3';
 const SHELL = [
   './', 'index.html', 'manifest.json', 'css/app.css', 'css/soft.css',
   'js/main.js', 'js/config.js', 'js/supa.js', 'js/camera.js', 'js/ui.js', 'js/push.js', 'js/tracker.js', 'js/exercises.js', 'js/i18n.js', 'js/icons.js', 'js/me.js', 'js/ranks.js', 'js/plan.js', 'js/importer.js', 'js/exsheet.js', 'js/coach.js', 'js/timer.js', 'js/score.js', 'js/scheme.js', 'js/cardio.js', 'js/review.js', 'js/motion.js', 'js/custom.js', 'js/chat.js', 'js/story.js', 'js/emoji.js', 'js/history.js', 'js/pixel.js', 'js/gym.js', 'js/rewards.js', 'js/boss.js', 'js/battle.js', 'js/pets.js', 'js/groups.js', 'js/quests.js', 'js/season.js', 'js/pixel-icons.js', 'js/pixel-dec.js', 'js/xmas.js', 'js/moreex.js', 'js/gamestate.js', 'js/game.js', 'js/chart.js', 'js/trend.js', 'js/progress.js', 'js/export.js', 'js/progression.js', 'js/stats.js', 'js/food.js', 'js/fooddata.js', 'js/chartfx.js', 'js/theme.js', 'js/gemini.js', 'js/pxswap.js', 'assets/art/hero-banner-960.webp',

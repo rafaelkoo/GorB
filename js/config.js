@@ -19,4 +19,4 @@ export const FEED_PAGE = 10;        // check-ins loaded per "Show more"
 export const VAPID_PUBLIC_KEY = 'BOX2AmdyotHhW-UUjet-lDCAZj29a4LS6BXmjV_zzbF5w-7rpRX_Ftw3YlqrxacLcJKv4RmW6LZEjtXERYopcec';
 
 // the version that is actually running (same number as VERSION in sw.js)
-export const APP_VERSION = 'v0.94.2';
+export const APP_VERSION = 'v0.94.3';

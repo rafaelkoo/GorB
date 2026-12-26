@@ -6,7 +6,8 @@ const MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];   // the second on
 const slot = uid => `gob_gem_${uid}`;
 export const getKey = uid => { try { return localStorage.getItem(slot(uid)) || ''; } catch { return ''; } };
 export const dropKey = uid => { try { localStorage.removeItem(slot(uid)); } catch { /* nothing kept */ } };
-const oops = code => Object.assign(new Error(code), { code });
+// why: what Google actually said, shown small under the message so a problem can be told apart from a busy moment
+const oops = (code, why = '') => Object.assign(new Error(code), { code, why: String(why).slice(0, 160) });
 
 const n = { type: 'number' }, s = { type: 'string' };
 const schema = {
@@ -46,10 +47,10 @@ function clean(raw) {
 
 async function call(key, path, body, ms) {
   let r; try { r = await fetch(BASE + path, { method: body ? 'POST' : 'GET', headers: { 'x-goog-api-key': key, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(ms) }); }
-  catch (e) { throw oops(e.name === 'TimeoutError' ? 'ai' : 'net'); }
+  catch (e) { throw e.name === 'TimeoutError' ? oops('slow', `${ms / 1000}s`) : oops('net'); }
   const j = await r.json().catch(() => null); if (r.ok) return j;
-  const bad = JSON.stringify(j?.error?.details || '').includes('API_KEY') || [401, 403].includes(r.status);
-  throw oops(bad ? 'key' : r.status === 429 ? 'quota' : r.status === 404 ? 'gone' : r.status === 400 ? 'format' : 'ai');
+  const why = `${r.status} ${j?.error?.message || ''}`, info = JSON.stringify(j?.error?.details || '');
+  throw oops(info.includes('API_KEY') || r.status === 401 ? 'key' : r.status === 429 ? 'quota' : r.status >= 500 ? 'busy' : r.status === 404 ? 'gone' : 'refused', why);
 }
 // asks Google whether the key works (free, no photo sent) and keeps it only if it does
 export async function saveKey(uid, raw) {
@@ -60,16 +61,16 @@ export async function saveKey(uid, raw) {
 export async function askOwn(uid, { photo, left, note }) {
   const pic = d => ({ inlineData: { mimeType: 'image/jpeg', data: d } });
   const contents = [{ role: 'user', parts: [pic(photo), ...(left ? [pic(left)] : []), { text: prompt(!!left, note) }] }];
-  const go = async (model, format) => {
-    const j = await call(getKey(uid), `models/${model}:generateContent`, { contents, generationConfig: { maxOutputTokens: 8192, ...format } }, 45000);
-    try { return clean(JSON.parse((j?.candidates?.[0]?.content?.parts ?? []).filter(p => !p.thought).map(p => p.text ?? '').join(''))); } catch { throw oops('ai'); }
+  // little thinking: a plate of food doesn't need more, and long thinking is what makes the answer slow
+  const ask = async (model, extra) => {
+    const j = await call(getKey(uid), `models/${model}:generateContent`, { contents, generationConfig: { maxOutputTokens: 8192, responseMimeType: 'application/json', responseJsonSchema: schema, ...extra } }, 40000);
+    const c = j?.candidates?.[0];
+    try { return clean(JSON.parse((c?.content?.parts ?? []).filter(p => !p.thought).map(p => p.text ?? '').join(''))); }
+    catch { throw oops('unread', c?.finishReason || j?.promptFeedback?.blockReason || 'empty'); }
   };
-  let last;
-  for (const m of MODELS) {
-    try {
-      try { return await go(m, { responseFormat: { text: { mimeType: 'application/json', schema } } }); }
-      catch (e) { if (e.code !== 'format') throw e; return await go(m, { responseMimeType: 'application/json', responseJsonSchema: schema }); }   // the older name for the same setting
-    } catch (e) { if (last?.code !== 'quota') last = e; if (!['quota', 'gone'].includes(e.code)) throw e; }
-  }
-  throw last.code === 'quota' ? last : oops('ai');
+  const go = async model => { try { return await ask(model, { thinkingConfig: { thinkingLevel: 'low' } }); } catch (e) { if (e.code !== 'refused' || !e.why.startsWith('400')) throw e; return ask(model, {}); } };
+  // busy, slow, over its limit or unreadable: ask the other model before giving up. The first reason is the one reported.
+  let first;
+  for (const m of MODELS) { try { return await go(m); } catch (e) { if (['key', 'net'].includes(e.code)) throw e; first ??= e; } }
+  throw first;
 }
