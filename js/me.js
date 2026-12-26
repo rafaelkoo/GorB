@@ -7,6 +7,7 @@ import { exportSheet } from './export.js';
 import { BIG_FOUR } from './exercises.js';
 import { GQS, STD } from './ftdata.js';
 import { theme, setTheme } from './theme.js';
+import { APP_VERSION } from './config.js';
 import { dropKey } from './gemini.js';
 import { t, getLang, setLang, langSwitchHtml, fmtDay } from './i18n.js';
 import { exName, kg, picker, bySession, prOf } from './tracker.js';
@@ -243,8 +244,8 @@ export async function meScreen(user) {
   };
   el.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => { setTheme(b.dataset.theme); el.querySelectorAll('[data-theme]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }); });
   el.querySelector('#exportBtn').onclick = () => exportSheet(user);
-  // the version: the name of the app copy the service worker saved on this phone
-  try { caches.keys().then(k => { const v = k.filter(n => n.startsWith('gob-v')).sort().pop(); const p = el.querySelector('#appVer'); if (p) p.textContent = `${t('Version', '版本')}: ${v ? v.replace('gob-', '') : t('not saved yet', '未儲存')}`; }); } catch {}
+  // the version this page is really running, not the one waiting on the phone
+  const ver = el.querySelector('#appVer'); if (ver) ver.textContent = `${t('Version', '版本')}: ${APP_VERSION}`;
   // the folded groups remember whether you left them open
   el.querySelectorAll('details.fold').forEach(d => {
     try { d.open = localStorage.getItem('gob_fold_' + d.dataset.fold) === '1'; } catch {}

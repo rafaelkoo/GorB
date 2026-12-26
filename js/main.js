@@ -39,7 +39,21 @@ window.addEventListener('chatread', () => chatDot());
 // coming back to the app (switching from another app or tab) picks up what groupmates added meanwhile
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { customAt = 0; } });
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const had = !!navigator.serviceWorker.controller, t0 = performance.now(); let touched = false, told = false;
+  addEventListener('pointerdown', () => { touched = true; }, { once: true, capture: true });
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    // coming back to the app counts as opening it: look for a new version (at most every 10 minutes)
+    let last = Date.now(); document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 6e5) { last = Date.now(); reg.update().catch(() => {}); } });
+  }).catch(() => {});
+  // A new version has arrived but this page still runs the old one. Just opened and untouched: swap now.
+  // Otherwise ask, so nobody loses what they are typing or a photo they are picking.
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had || told) return; told = true;
+    if (!touched && performance.now() - t0 < 8000) { location.reload(); return; }
+    const b = document.createElement('button'); b.className = 'new-ver'; b.type = 'button'; b.textContent = t('New version ready. Tap to update', '有新版本，撳呢度更新'); b.onclick = () => location.reload(); document.body.append(b);
+  });
+}
 
 const PENDING_JOIN = 'gob_pending_join';
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };

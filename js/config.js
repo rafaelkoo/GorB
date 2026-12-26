@@ -17,3 +17,6 @@ export const CHAT_THUMB_QUALITY = 0.6;
 export const FEED_PAGE = 10;        // check-ins loaded per "Show more"
 // Web Push public key (safe to publish). Empty = notifications hidden until set up.
 export const VAPID_PUBLIC_KEY = 'BOX2AmdyotHhW-UUjet-lDCAZj29a4LS6BXmjV_zzbF5w-7rpRX_Ftw3YlqrxacLcJKv4RmW6LZEjtXERYopcec';
+
+// the version that is actually running (same number as VERSION in sw.js)
+export const APP_VERSION = 'v0.94.2';
