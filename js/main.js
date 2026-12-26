@@ -21,6 +21,7 @@ import { chatScreen, closeChat } from './chat.js';
 import { towerScreen, battleScreen, closeBattle, movesScreen } from './battle.js';
 import { shopScreen, petsScreen, lairScreen, dexScreen } from './pets.js';
 import { groupsHome, joinPreview, groupSettings } from './groups.js';
+import { applyTheme } from './theme.js';
 import { t, getLang, setLang, hasChosenLang } from './i18n.js';
 import { ICON } from './icons.js';
 import { initMotion, markRoute } from './motion.js';
@@ -69,6 +70,7 @@ async function chatDot() {
 
 let synced = false, foodAsked = false;
 async function route() {
+  applyTheme();
   markRoute();
   ui.releaseCamera();
   closeExercise();

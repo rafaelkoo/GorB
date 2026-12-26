@@ -46,7 +46,13 @@ export function weeklyReview(d, today) {
       return { id, kind: 'target', st, ok: ['done', 'ontrack', 'improving'].includes(st.state), base: st.state === 'nodata' };
     }
     if (!old.length) return { id, kind: 'lift', base: true, best };
-    const prev = old.at(-1).e1, change = (best - prev) / prev;
+    const prev = old.at(-1).e1;
+    if (!(prev > 0)) {   // no weight on the bar last time (pull-ups): compare the most reps in a set instead
+      const top = f => Math.max(0, ...d.rows.filter(r => r.exercise_id === id && f(r.performed_on)).map(r => +r.reps || 0));
+      const reps = top(x => x >= from && x <= today), was = top(x => x === old.at(-1).date);
+      return { id, kind: 'lift', best, prev, reps, was, ok: best > 0 || reps >= was, close: reps === was - 1 };
+    }
+    const change = (best - prev) / prev;
     return { id, kind: 'lift', best, prev, change, ok: change >= -0.01, close: change < -0.01 && change >= -0.05 };
   }).filter(Boolean);
   const prs = ids.filter(id => {
@@ -87,6 +93,7 @@ export async function reviewScreen(user) {
       return `<li class="${l.ok ? 'rv-ok' : l.base ? '' : 'rv-bad'}"><b>${esc(exName(l.id))}</b><span>${t('Target', '目標')} ${l.st.pct}% · ${lbl}</span></li>`;
     }
     if (l.base) return `<li><b>${esc(exName(l.id))}</b><span>${t('First week, now the baseline', '第一個星期，當做起點')}</span></li>`;
+    if (l.reps != null) return `<li class="${l.ok ? 'rv-ok' : l.close ? 'rv-mid' : 'rv-bad'}"><b>${esc(exName(l.id))}</b><span>${l.best > 0 ? t(`now with weight, est. 1RM ${kg(Math.round(l.best * 10) / 10)}`, `開始加重，估算 1RM ${kg(Math.round(l.best * 10) / 10)}`) : t(`${l.reps} reps (last time ${l.was})`, `${l.reps} 下（上次 ${l.was} 下）`)}</span></li>`;
     const pct = Math.round(l.change * 1000) / 10;
     return `<li class="${l.ok ? 'rv-ok' : l.close ? 'rv-mid' : 'rv-bad'}"><b>${esc(exName(l.id))}</b><span>${t('est. 1RM', '估算 1RM')} ${kg(Math.round(l.best * 10) / 10)} (${pct > 0 ? '+' : ''}${pct}%)</span></li>`;
   };

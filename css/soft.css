@@ -1,3 +1,4 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 /* The soft look (from Rafael's neumorphic spec), on top of app.css. Works only when <html> has class "soft";
    "soft light" is the light version. Changed from the spec, on purpose:
    - words on orange are dark, not white (white is 2.6-3.5:1, dark is 4.7-6.4:1)
@@ -62,3 +63,13 @@
 /* a glint runs down each liquid bar as it fills */
 .soft #app.enter .bar i::after { animation: glint .75s ease-out .3s both; } @keyframes glint { from { transform: translateX(-60%) scaleX(.3); opacity: 0; } 50% { opacity: 1; } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .soft #app.enter .bar i::after { animation: none; } }
+/* the floating dock is taller than the old bar: things pinned above it move up */
+.soft .composer { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 68px); } .soft #timer { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 68px); } .soft .toast { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 82px); }
+.soft .chat-head { top: 55px; } .soft .chat-head .ghost.x { background: none; border: 0; box-shadow: none; }
+/* white words need the deeper blue */
+.soft .msg.me { background: #2563c9; }
+
+.soft .pick button, .soft .hero-card.done .cta { background: var(--floor); color: var(--chalk); box-shadow: var(--raise-s); } .soft .pick button { font-weight: 400; border-radius: 16px; }
+.soft .tabs a.on .tab-dot { background: var(--red-ink); box-shadow: 0 0 0 2px #f86d39; }
+.soft .guide .tag { background: #2563c9; } .soft .type-badge { color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.55); }
+.soft.light .hero-text .status { color: #17633a; } .soft.light .today-chip .face { filter: none; } .soft.light .today-chip .face.in { color: #fff; }
