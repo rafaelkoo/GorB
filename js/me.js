@@ -7,6 +7,7 @@ import { exportSheet } from './export.js';
 import { BIG_FOUR } from './exercises.js';
 import { GQS, STD } from './ftdata.js';
 import { theme, setTheme } from './theme.js';
+import { dropKey } from './gemini.js';
 import { t, getLang, setLang, langSwitchHtml, fmtDay } from './i18n.js';
 import { exName, kg, picker, bySession, prOf } from './tracker.js';
 import { pushSupported, pushState, enablePush, disablePush, testNotification } from './push.js';
@@ -318,6 +319,7 @@ export async function meScreen(user) {
   };
   el.querySelector('#signout').onclick = async () => {
     try { await disablePush(); } catch { /* still sign out */ }
+    dropKey(user.id);   // their Gemini key, if they saved one
     await api.signOut(); location.hash = '#/'; location.reload();
   };
 

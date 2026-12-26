@@ -9,6 +9,8 @@ import { setFoodState } from './gamestate.js';
 import { shrinkPhoto } from './camera.js';
 import { ICON } from './icons.js';
 
+import { getKey, saveKey, dropKey, askOwn } from './gemini.js';
+
 let photoOn = null;   // may this person use the photo estimate? asked once per visit
 
 const MEALS = { breakfast: ['Breakfast', '早餐'], lunch: ['Lunch', '午餐'], dinner: ['Dinner', '晚餐'], snack: ['Snacks', '小食'] };
@@ -70,7 +72,7 @@ export async function foodScreen(user, dayArg) {
       ${tg.protein ? `<div class="card-head"><b>${t('Protein', '蛋白質')} ${r0(tot.protein)} g</b><span class="muted small">${tot.protein >= tg.protein ? t('Target hit', '夠喇') : t(`${r0(tg.protein - tot.protein)} g to go`, `仲差 ${r0(tg.protein - tot.protein)} g`)}</span></div>${bar(tot.protein, tg.protein, 'pro')}${why}` : `<p><b>${t('Protein', '蛋白質')} ${r0(tot.protein)} g</b></p>`}
       <p class="muted small">${t('Carbs', '碳水')} ${r0(tot.carbs)} g · ${t('Fat', '脂肪')} ${r0(tot.fat)} g</p>
       <button id="find">${t('Add food', '加食物')}</button>
-      <button class="ghost" id="shot" ${photoOn ? '' : 'hidden'}>${ICON.camera(20)} ${t('Estimate from a photo', '影相估熱量')}</button>
+      <button class="ghost" id="shot" ${tg.minor ? 'hidden' : ''}>${ICON.camera(20)} ${t('Estimate from a photo', '影相估熱量')}</button>
     </section>
     ${freq.length ? `<section class="card"><h3>${t('Usual', '成日食')}</h3><p class="muted small">${t(`One tap adds it to ${mealName(addTo).toLowerCase()}`, `一撳就加入${mealName(addTo)}`)}</p>
       <div class="chips wrap">${freq.map((e, i) => `<button data-usual="${i}">+ ${esc(e.name)}${e.grams ? ` ${+e.grams}g` : ''}</button>`).join('')}</div></section>` : ''}
@@ -85,8 +87,8 @@ export async function foodScreen(user, dayArg) {
 
   el.querySelector('#find').onclick = () => finder(isToday ? addTo : 'lunch');
   el.querySelector('#targets').onclick = targetSheet;
-  el.querySelector('#shot').onclick = () => photoSheet(isToday ? addTo : 'lunch');
-  if (photoOn === null) api.foodPhotoOn().then(v => { photoOn = v; const b = document.querySelector('#shot'); if (b) b.hidden = !v; });
+  el.querySelector('#shot').onclick = () => openPhoto(isToday ? addTo : 'lunch');
+  if (photoOn === null) { photoOn = false; api.foodPhotoOn().then(v => { photoOn = v; }); }
   el.querySelector('#kgForm')?.addEventListener('submit', async e => {
     e.preventDefault(); const v = num(el.querySelector('#kg').value);
     if (!(v >= 30 && v <= 300)) return toast(t('Pick 30 to 300 kg.', '請填 30 至 300 kg。'));
@@ -188,6 +190,27 @@ export async function foodScreen(user, dayArg) {
   }
 
   // ---------- from a photo ----------
+  // your own Gemini key first; otherwise the app's own estimator, for the people it is switched on for
+  const openPhoto = meal => (getKey(user.id) || photoOn ? photoSheet(meal) : keySheet(meal));
+  const KEYWHY = { key: ['Google didn’t accept that key. Copy the whole key and try again.', 'Google 唔接受呢條 key。複製成條再試。'], net: ['No connection. Check your signal and try again.', '連唔到線，檢查吓網絡再試。'], store: ['This phone wouldn’t save the key. Private browsing may be on.', '部電話儲存唔到條 key，可能開咗私密瀏覽。'], quota: ['Google says this key is over its limit. Try again later.', 'Google 話呢條 key 用爆咗額度，遲啲再試。'] };
+  function keySheet(meal) {
+    const has = !!getKey(user.id), old = !(body?.age >= 18);
+    const box = sheet(t('Your Gemini key', '你嘅 Gemini key'), `<form>${head(t('Photo estimates', '影相估熱量'), t('Uses your own Google Gemini key', '用你自己嘅 Google Gemini key'))}
+      ${old ? `<p>${t('This is for 18 and over. Fill in your age on the Me page first.', '要滿 18 歲先用得，請先喺「我」頁填年齡。')} <a class="link" href="#/me" data-close>${t('My details', '我嘅資料')} ›</a></p>` : `
+      ${has ? `<p>${t('A key is saved on this phone.', '呢部電話已經儲存咗一條 key。')}</p>` : ''}
+      <ol class="key-steps"><li>${t('Open', '開')} <a class="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>${t(' and sign in.', '，登入 Google。')}</li><li>${t('Tap Create API key and copy it.', '撳 Create API key，複製條 key。')}</li><li>${t('Paste it here.', '貼喺呢度。')}</li></ol>
+      <label class="field">${has ? t('New key', '新 key') : t('API key', 'API key')}<input id="gk" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+      <button>${t('Check and save', '檢查同儲存')}</button>${has ? `<button type="button" class="ghost danger" id="gkDel">${t('Remove key from this phone', '喺呢部電話刪除條 key')}</button>` : ''}
+      <p class="muted small">${t('Like a password: never send it to anyone. It stays on this phone, goes only to Google, and is removed when you sign out. Our server never sees it.', '當密碼咁保管，唔好傳畀人。條 key 只留喺呢部電話，只會傳去 Google，登出就會刪除，我哋嘅伺服器睇唔到。')}</p>
+      <p class="muted small">${t('Your Google account, its limits, any cost and', '你嘅 Google 帳戶、用量上限、費用同')} <a class="link" href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener">${t('Google’s terms', 'Google 條款')}</a> ${t('are between you and Google. For UK users, those terms ask apps to use the paid service.', '係你同 Google 之間嘅事。條款要求畀英國用戶用嘅 app 行付費服務。')}</p>`}</form>`);
+    box.querySelector('form').onsubmit = async e => {
+      e.preventDefault(); const inp = box.querySelector('#gk'), b = box.querySelector('form > button'); if (!inp) return;
+      const label = b.textContent; b.disabled = true; b.textContent = t('Checking…', '檢查緊…');
+      try { await saveKey(user.id, inp.value); box.remove(); toast(t('Key saved on this phone', '條 key 已儲存喺呢部電話')); photoSheet(meal); }
+      catch (err) { b.disabled = false; b.textContent = label; bad(box, t(...(KEYWHY[err.code] || KEYWHY.net))); }
+    };
+    box.querySelector('#gkDel')?.addEventListener('click', () => { dropKey(user.id); box.remove(); toast(t('Key removed', 'Key 已刪除')); });
+  }
   function photoSheet(meal) {
     let m = meal, main = null, left = null, items = [], ate = 1, unsure = null, busy = false, goes = null;
     const box = sheet(t('Estimate from a photo', '影相估熱量'), `${head(t('Estimate from a photo', '影相估熱量'))}<div id="ps" class="photo-est"></div>`), ps = box.querySelector('#ps');
@@ -196,6 +219,7 @@ export async function foodScreen(user, dayArg) {
     const say = msg => bad(box, msg), clear = () => box.querySelector('.error')?.remove();
     const take = async (e, set) => { const f = e.target.files[0]; if (!f) return; clear(); try { const { full } = await shrinkPhoto(f); set({ data: await b64(full), url: URL.createObjectURL(full) }); start(); } catch (err) { say(err.message); } };
     const WHY = { day: ['That’s your 5 photos for today. Search or type it in instead.', '今日 5 張用晒，可以改用搜尋或者自己入。'], month: ['The group’s photos for this month are used up.', '今個月嘅相片額度用晒。'], age: ['Photo estimates are for 18 and over. Fill in your age on the Me page.', '影相估算要滿 18 歲先用得，請喺「我」頁填年齡。'],
+      key: ['Google no longer accepts your key. Tap “My key” to change it.', 'Google 唔再接受你條 key。撳「我條 key」更換。'], quota: ['Your Gemini key is over its limit for now. Try later, or search instead.', '你條 Gemini key 暫時用爆咗額度。遲啲再試，或者改用搜尋。'],
       off: ['Photo estimates aren’t turned on for you.', '你未開通影相估算。'], ai: ['The AI didn’t answer. Try again in a minute; it didn’t use up a go.', 'AI 冇回應，等一分鐘再試，唔會扣次數。'], net: ['No connection. Check your signal and try again.', '連唔到線，檢查吓網絡再試。'], photo: ['That photo couldn’t be used. Try another one.', '呢張相用唔到，試吓第二張。'] };
     function start() {
       ps.innerHTML = main ? `<div class="shots"><img src="${main.url}" alt="${t('Your meal', '你嗰餐')}">${left ? `<img src="${left.url}" alt="${t('What was left', '食剩嘅')}">` : ''}</div>
@@ -203,7 +227,8 @@ export async function foodScreen(user, dayArg) {
           <button id="go">${t('Estimate', '估吓')}</button><div class="row">${pick('left', left ? t('Change leftovers photo', '換食剩嘅相') : t('Add leftovers photo', '加食剩嘅相'), true)}<button class="ghost" id="other">${t('Different photo', '換第二張')}</button></div>`
         : `<div class="row">${pick('cam', t('Take photo', '影相'), true)}${pick('lib', t('Choose photo', '揀相'), false)}</div>
           <p class="muted small">${t('Put a fork, spoon or your hand next to the plate so the size is easier to judge.', '擺隻匙羹、叉或者隻手喺碟邊，份量會估得準啲。')}</p>`;
-      ps.insertAdjacentHTML('beforeend', `<p class="muted small">${t('The photo is sent to Google Gemini to estimate it. This app doesn’t keep it. Leave people out of the picture.', '張相會傳去 Google Gemini 估算，本 app 唔會儲存。唔好影到人。')}</p>`);
+      ps.insertAdjacentHTML('beforeend', `<p class="muted small">${t('The photo is sent to Google Gemini to estimate it. This app doesn’t keep it. Leave people out of the picture.', '張相會傳去 Google Gemini 估算，本 app 唔會儲存。唔好影到人。')}${getKey(user.id) ? ` <button type="button" class="link-btn" id="myKey">${t('My key', '我條 key')} ›</button>` : ''}</p>`);
+      ps.querySelector('#myKey')?.addEventListener('click', () => { box.remove(); keySheet(meal); });
       ps.querySelector('#cam')?.addEventListener('change', e => take(e, x => { main = x; })); ps.querySelector('#lib')?.addEventListener('change', e => take(e, x => { main = x; }));
       ps.querySelector('#left')?.addEventListener('change', e => { box.dataset.note = ps.querySelector('#pn').value; take(e, x => { left = x; }); });
       ps.querySelector('#other')?.addEventListener('click', () => { main = left = null; clear(); start(); });
@@ -213,7 +238,9 @@ export async function foodScreen(user, dayArg) {
       if (busy) return; busy = true; clear(); box.dataset.note = ps.querySelector('#pn').value.trim();
       const btn = ps.querySelector('#go'); btn.disabled = true; btn.textContent = t('Looking at your food…', '睇緊你食乜…');
       try {
-        const r = await api.foodPhoto({ photo: main.data, left: left?.data, note: box.dataset.note }); goes = r.left;
+        const ask = { photo: main.data, left: left?.data, note: box.dataset.note };
+        if (getKey(user.id) && !(body?.age >= 18)) throw Object.assign(new Error('age'), { code: 'age' });
+        const r = getKey(user.id) ? await askOwn(user.id, ask) : await api.foodPhoto(ask); goes = r.left ?? null;
         if (!r.food) { say(t('No food found in that photo.', '張相搵唔到食物。')); start(); }
         else { items = r.items.map(i => ({ ...i, g: i.grams })); unsure = r.unsure; ate = 1; result(); }
       } catch (err) { start(); say(t(...(WHY[err.code] || WHY.ai))); }

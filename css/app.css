@@ -1301,3 +1301,5 @@ canvas.dex-shadow { filter: brightness(0) opacity(.45); }
 /* graphs that draw themselves (js/chartfx.js) */
 .lc-stop { stop-color: var(--chalk); } .lc-tip { fill: var(--red); filter: drop-shadow(0 0 5px var(--red)); pointer-events: none; }
 .mini circle { fill: var(--dust); transform-box: fill-box; transform-origin: center; } .mini.up circle { fill: #4fc27f; } .mini.flat circle { fill: var(--yellow); } .mini.down circle { fill: #ff8f88; }
+
+.key-steps { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
