@@ -2,7 +2,7 @@
 // numbers that count up, a springy pop on whatever you just tapped, and buttons that go
 // spinner → tick. Screens re-draw with innerHTML, so motion is triggered on purpose here,
 // never by CSS transitions alone. Everything is skipped when the phone asks for less motion.
-import { playCharts } from './chartfx.js';
+import { playCharts, dropOld } from './chartfx.js';
 const OUT = 'cubic-bezier(.16,1,.3,1)';
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -12,6 +12,7 @@ export function markRoute() { entering = true; }
 
 export function initMotion(app) {
   new MutationObserver(() => {
+    dropOld();
     if (!entering) return;
     entering = false;
     if (calm()) return;

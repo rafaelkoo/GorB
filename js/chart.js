@@ -1,7 +1,7 @@
 // A line chart you can tap: pick a point and read what it was. Used for lifts, body weight and measurements.
 import { esc } from './ui.js';
 import { t } from './i18n.js';
-import { drawLine } from './chartfx.js';
+import { drawLine, dropOld } from './chartfx.js';
 let uid = 0;
 
 // straight-line fit over real dates: { at(day), month: change per 30 days, flat: under 2% over the whole stretch }
@@ -41,6 +41,7 @@ export function lineChart(points, { fmt = v => String(v), goal = null, label = '
 
 // still: a redraw after saving shows the new number at once, with no replay
 export function wireCharts(root, still = false) {
+  dropOld();
   root.querySelectorAll('.lc').forEach(box => {
     const pts = JSON.parse(box.dataset.lc), svg = box.querySelector('svg');
     const show = i => {
