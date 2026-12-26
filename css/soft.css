@@ -83,3 +83,5 @@
 .soft :is(a:not(.tabs a, .seg a, .cta, .button), summary, .lift, .food-row, .fold-btn, .link-btn):active { opacity: .6; }
 .soft :is(.cta, .button, button:not([class])):active:not(:disabled) { box-shadow: inset 0 3px 8px rgba(0,0,0,.28); }
 .soft :is(input[type=checkbox], input[type=radio], .file-btn, label.switch):active { filter: brightness(1.15); }
+
+.photo-est[aria-busy] { pointer-events: none; } .file-btn[data-wait] { color: transparent; position: relative; } .file-btn[data-wait]::after { content: attr(data-wait); position: absolute; inset: 0; display: grid; place-items: center; color: var(--chalk); }

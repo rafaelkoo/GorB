@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 // Live in-app camera. There is deliberately no "choose from gallery" option:
 // a check-in photo has to be taken right now.
 // Drawing the frame onto a canvas and re-encoding also drops all EXIF data (GPS, phone model).
@@ -43,15 +44,27 @@ export async function snap(videoEl) {
   return { full, thumb };
 }
 
+// Samsung phones and iPhones can save photos as HEIC, which the gallery shows but Chrome can't open. Those are
+// converted here on the phone; the converter (3 MB, js/vendor/heic-to.js) is fetched only the first time one turns up.
+const HEIC = /^ftyp(heic|heix|heim|heis|hevc|hevx|mif1|msf1)/;
+async function openPhoto(file) {
+  let bytes; try { bytes = await file.arrayBuffer(); if (!bytes.byteLength) throw 0; }
+  catch { throw new Error(t('The phone didn’t hand over that photo. If it’s only in the cloud, open it in your gallery first, then try again.', '部電話交唔到張相出嚟。如果張相只喺雲端，先喺相簿開一開佢，再試。')); }
+  const blob = new Blob([bytes], { type: file.type });
+  if (HEIC.test(String.fromCharCode(...new Uint8Array(bytes, 4, Math.min(8, Math.max(0, bytes.byteLength - 4)))))) {
+    let mod; try { mod = await import('./vendor/heic-to.js'); } catch { throw new Error(t('This is a HEIC photo and the converter couldn’t load. Check your signal and try again.', '呢張係 HEIC 相，載入唔到轉換器。檢查網絡再試。')); }
+    try { return await mod.heicTo({ blob, type: 'bitmap' }); }
+    catch { /* some browsers can open HEIC themselves: fall through */ }
+  } else if (file.type && !file.type.startsWith('image/')) throw new Error(t('That isn’t a photo', '呢個唔係相'));
+  try { return await createImageBitmap(blob, { imageOrientation: 'from-image' }); } catch { /* try the older way */ }
+  const url = URL.createObjectURL(blob);
+  return new Promise((ok, fail) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => { URL.revokeObjectURL(url); fail(new Error(t(`Couldn’t open that photo (${file.type || 'unknown type'}). Try a screenshot of it.`, `開唔到呢張相（${file.type || '格式不明'}）。可以截圖再試。`))); }; im.src = url; });
+}
+
 // A photo picked from the gallery for the chat: turned the right way up, shrunk (960 px, plus a 360 px
 // preview) and re-encoded, which also drops its EXIF (GPS, phone model). Usually 60–150 KB.
 export async function shrinkPhoto(file) {
-  if (!file?.type?.startsWith('image/')) throw new Error('That isn’t a photo');
-  let src;
-  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
-  catch {
-    src = await new Promise((ok, fail) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => fail(new Error('Couldn’t open that photo')); im.src = URL.createObjectURL(file); });
-  }
+  const src = await openPhoto(file);
   const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight;
   let full = await encode(src, w, h, CHAT_PHOTO_MAX_PX, CHAT_PHOTO_QUALITY);
   if (full.size > 400 * 1024) full = await encode(src, w, h, CHAT_PHOTO_MAX_PX, 0.5);   // very busy photos
