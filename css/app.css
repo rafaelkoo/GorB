@@ -1305,3 +1305,12 @@ canvas.dex-shadow { filter: brightness(0) opacity(.45); }
 .key-steps { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
 .new-ver { position: fixed; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 2px); transform: translateX(-50%); z-index: 90; min-height: 44px; padding: 10px 20px; white-space: nowrap; }
 .error .why { display: block; margin-top: 6px; opacity: .8; font-size: .8rem; overflow-wrap: anywhere; }
+
+/* food calendar */
+.fcal-head { display: flex; justify-content: space-between; align-items: center; } .fcal-head b { font-size: 1.1rem; } .fcal-head button:disabled { opacity: .35; }
+.fcal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; text-align: center; } .fcal > span { color: var(--dust); font-size: .8rem; }
+.fcal > a, .fcal > i { min-height: 54px; display: grid; align-content: center; justify-items: center; gap: 1px; border-radius: 10px; font-style: normal; text-decoration: none; color: var(--dust); font-variant-numeric: tabular-nums; border: 1px solid transparent; }
+.fcal > i { opacity: .45; } .fcal > a.has { background: var(--mat-2); color: var(--chalk); } .fcal > a b { font-size: .95rem; line-height: 1.2; } .fcal > a small { font-size: .75rem; line-height: 1.2; min-height: .9rem; }
+.fcal > a u { display: block; justify-self: start; margin-left: 12%; max-width: 76%; height: 3px; border-radius: 3px; background: var(--blue); text-decoration: none; }
+.fcal > a.today { border-color: var(--dust); border-style: dashed; } .fcal > a.on { border: 2px solid var(--red); }
+#fcal[aria-busy] { opacity: .5; } #fcal { min-height: 380px; display: grid; align-content: start; gap: 10px; }

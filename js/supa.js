@@ -307,7 +307,7 @@ export const setExerciseNote = (userId, exercise_id, note) => (note
   ? sb.from('exercise_notes').upsert({ user_id: userId, exercise_id, note, updated_at: new Date().toISOString() }, { onConflict: 'user_id,exercise_id' })
   : sb.from('exercise_notes').delete().match({ user_id: userId, exercise_id })).then(must);
 // food log: always private
-export const foodEntries = (userId, from) => allRows(() => sb.from('food_entries').select('id, day, meal, name, food_id, grams, kcal, protein, carbs, fat, source, created_at').eq('user_id', userId).gte('day', from).order('created_at').order('id'));
+export const foodEntries = (userId, from, to = '9999-12-31') => allRows(() => sb.from('food_entries').select('id, day, meal, name, food_id, grams, kcal, protein, carbs, fat, source, created_at').eq('user_id', userId).gte('day', from).lte('day', to).order('created_at').order('id'));
 export const addFood = rows => sb.from('food_entries').insert(rows).then(must);
 export const updateFood = (id, fields) => sb.from('food_entries').update(fields).eq('id', id).then(must);
 export const deleteFood = id => sb.from('food_entries').delete().eq('id', id).then(must);

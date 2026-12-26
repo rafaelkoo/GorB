@@ -13,6 +13,7 @@ export const ICON = {
   share: s => svg('<path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>', s),
   chart: s => svg('<path d="M3 20h18"/><path d="M6 16l4-5 4 3 5-7"/>', s),
   food: s => svg('<path d="M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21v-7M17 14c-2 0-3-2-3-5.500S15.500 3 17 3z"/>', s),
+  cal: s => svg('<rect x="3.5" y="5" width="17" height="15.500" rx="3"/><path d="M3.500 10h17M8 3v4M16 3v4"/>', s),
   bell: s => svg('<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>', s)
 };
 

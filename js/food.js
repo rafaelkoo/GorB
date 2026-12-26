@@ -63,7 +63,7 @@ export async function foodScreen(user, dayArg) {
 
   const el = render(`
     <header class="page-head"><div><h2>${t('Food', '飲食')}</h2><p class="muted">${t('Only you see this page', '呢頁得你自己睇到')}</p></div>
-      <nav class="cal-nav" aria-label="${t('Day', '日子')}"><a class="icon-btn" href="#/food/${plus(day, -1)}" aria-label="${t('Day before', '前一日')}">‹</a>${isToday ? '' : `<a class="icon-btn" href="#/food/${plus(day, 1)}" aria-label="${t('Day after', '後一日')}">›</a>`}</nav></header>
+      <nav class="cal-nav" aria-label="${t('Day', '日子')}"><a class="icon-btn" href="#/food/${plus(day, -1)}" aria-label="${t('Day before', '前一日')}">‹</a><button class="icon-btn" id="calBtn" aria-label="${t('Choose a day on the calendar', '喺月曆揀日子')}">${ICON.cal(20)}</button>${isToday ? '' : `<a class="icon-btn" href="#/food/${plus(day, 1)}" aria-label="${t('Day after', '後一日')}">›</a>`}</nav></header>
     <section class="card food-sum">
       <div class="card-head"><h3>${isToday ? t('Today', '今日') : esc(fmtDay(day))}</h3><button class="link-btn" id="targets">${t('Targets', '每日目標')} ›</button></div>
       ${tg.kcal ? `<p class="big-num"><span data-count="${Math.round(Math.abs(left))}">${r0(Math.abs(left))}</span><small>kcal ${left >= 0 ? t('left', '剩返') : t('over', '多咗')}<br>${r0(tot.kcal)} / ${r0(tg.kcal)}</small></p>${bar(tot.kcal, tg.kcal)}`
@@ -87,6 +87,7 @@ export async function foodScreen(user, dayArg) {
 
   el.querySelector('#find').onclick = () => finder(isToday ? addTo : 'lunch');
   el.querySelector('#targets').onclick = targetSheet;
+  el.querySelector('#calBtn').onclick = calSheet;
   el.querySelector('#shot').onclick = () => openPhoto(isToday ? addTo : 'lunch');
   if (photoOn === null) { photoOn = false; api.foodPhotoOn().then(v => { photoOn = v; }); }
   el.querySelector('#kgForm')?.addEventListener('submit', async e => {
@@ -270,6 +271,42 @@ export async function foodScreen(user, dayArg) {
       };
     }
     start();
+  }
+
+  // ---------- month calendar: what each day came to, tap one to open it ----------
+  function calSheet() {
+    let month = day.slice(0, 7), show = 'kcal', turn = 0; const seen = new Map();   // months already fetched while it is open
+    const box = sheet(t('Calendar', '月曆'), `${head(t('Calendar', '月曆'), t('Tap a day to open it', '撳一日就跳過去'))}
+      <div class="seg two" role="group" aria-label="${t('Show', '顯示')}">${[['kcal', t('Calories', '熱量')], ['protein', t('Protein', '蛋白質')]].map(([k, l]) => `<button type="button" data-show="${k}" class="${k === show ? 'on' : ''}" aria-pressed="${k === show}">${l}</button>`).join('')}</div>
+      <div class="fcal-head"><button type="button" class="icon-btn" data-mv="-1" aria-label="${t('Month before', '上個月')}">‹</button><b id="fcalM" aria-live="polite"></b><button type="button" class="icon-btn" data-mv="1" aria-label="${t('Month after', '下個月')}">›</button></div>
+      <div id="fcal"></div>`);
+    const out = box.querySelector('#fcal'), step = (m, n) => { const d = new Date(`${m}-15T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
+    const draw = by => {
+      const first = `${month}-01`, days = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).getUTCDate(), lead = (new Date(`${first}T12:00:00Z`).getUTCDay() + 6) % 7;
+      const max = show === 'kcal' ? tg.kcal : tg.protein, unit = show === 'kcal' ? 'kcal' : 'g', all = [...by.entries()].filter(([, s]) => s.kcal > 0 || s.protein > 0), done = all.filter(([d]) => d !== today), top = max || Math.max(1, ...all.map(([, s]) => s[show]));
+      const cells = Array.from({ length: days }, (_, i) => {
+        const d = `${month}-${String(i + 1).padStart(2, '0')}`, s = by.get(d), v = s ? s[show] : 0;
+        return d > today ? `<i>${i + 1}</i>` : `<a href="#/food/${d}" class="${d === day ? 'on' : ''} ${d === today ? 'today' : ''} ${s ? 'has' : ''}" ${d === day ? 'aria-current="date"' : ''} aria-label="${esc(fmtDay(d))}: ${s ? `${r0(v)} ${unit}` : t('nothing logged', '冇記錄')}"><b>${i + 1}</b><small>${s ? r0(v) : ''}</small><u style="width:${s ? Math.max(6, Math.min(100, Math.round(v / top * 100))) : 0}%"></u></a>`;
+      });
+      out.innerHTML = `<div class="fcal">${(t('Mo Tu We Th Fr Sa Su', '一 二 三 四 五 六 日')).split(' ').map(x => `<span>${x}</span>`).join('')}${'<s></s>'.repeat(lead)}${cells.join('')}</div>
+        <p class="muted small">${done.length ? t(`${all.length} day${all.length === 1 ? '' : 's'} logged. Average ${r0(done.reduce((a, [, s]) => a + s[show], 0) / done.length)} ${unit} a day, today not counted.`, `記錄咗 ${all.length} 日。每日平均 ${r0(done.reduce((a, [, s]) => a + s[show], 0) / done.length)} ${unit}，今日唔計。`) : all.length ? t('Only today is logged so far.', '暫時得今日有記錄。') : t('Nothing logged this month.', '呢個月冇記錄。')}${max ? ` ${t(`The line under a day fills up at your target, ${r0(max)} ${unit}.`, `日子下面條線填滿 = 到目標 ${r0(max)} ${unit}。`)}` : ''}</p>`;
+    };
+    const load = async () => {
+      const m = month, mine = ++turn;
+      box.querySelector('#fcalM').textContent = t(new Date(`${m}-15T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), `${m.slice(0, 4)}年${+m.slice(5)}月`);
+      box.querySelector('[data-mv="1"]').disabled = m >= today.slice(0, 7);
+      if (!seen.has(m)) {
+        out.setAttribute('aria-busy', 'true');
+        try { const by = new Map(); for (const e of await api.foodEntries(user.id, `${m}-01`, plus(`${step(m, 1)}-01`, -1))) by.set(e.day, sum([by.get(e.day) || { kcal: 0, protein: 0, carbs: 0, fat: 0 }, e])); seen.set(m, by); }
+        catch { if (mine === turn) out.innerHTML = `<p class="muted">${t('Couldn’t load this month. Check your signal and try again.', '載入唔到呢個月。檢查吓網絡再試。')}</p>`; return; }
+        finally { if (mine === turn) out.removeAttribute('aria-busy'); }
+      }
+      if (mine === turn) draw(seen.get(m));   // a quick second tap has already moved on
+    };
+    box.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => { month = step(month, +b.dataset.mv); load(); });
+    box.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { show = b.dataset.show; box.querySelectorAll('[data-show]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }); if (seen.has(month)) draw(seen.get(month)); });
+    out.onclick = e => { if (e.target.closest('a')) box.remove(); };   // the link itself changes the page
+    load();
   }
 
   // ---------- targets ----------
