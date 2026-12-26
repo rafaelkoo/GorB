@@ -2,6 +2,7 @@
 // numbers that count up, a springy pop on whatever you just tapped, and buttons that go
 // spinner → tick. Screens re-draw with innerHTML, so motion is triggered on purpose here,
 // never by CSS transitions alone. Everything is skipped when the phone asks for less motion.
+import { playCharts } from './chartfx.js';
 const OUT = 'cubic-bezier(.16,1,.3,1)';
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -16,7 +17,7 @@ export function initMotion(app) {
     if (calm()) return;
     app.classList.remove('enter'); void app.offsetWidth; app.classList.add('enter');
     clearTimeout(app._enterT); app._enterT = setTimeout(() => app.classList.remove('enter'), 1100);
-    countUp(app);
+    countUp(app); playCharts(app);
   }).observe(app, { childList: true });
 }
 
