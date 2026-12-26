@@ -8,7 +8,8 @@ import { exName, kg, bySession, prOf, setsText } from './tracker.js';
 import { openExercise } from './exsheet.js';
 import { coverage, coverageRows } from './score.js';
 import { reviewDue } from './review.js';
-import { strengthCardHtml, maintenance } from './me.js';
+import { strengthCardHtml } from './me.js';
+import { energy, gymDays } from './energy.js';
 import { bodyAdvice } from './coach.js';
 import { trendOf, volumeOf } from './trend.js';
 import { lineChart, wireCharts, miniLine, fitLine, trendText } from './chart.js';
@@ -147,12 +148,12 @@ async function trainView(user, head) {
 async function bodyView(user, head, still = false) {
   const today = api.ukToday();
   // measurements and photos arrive with migration 070; the page still works without them
-  const [weights, bp, all, photos] = await Promise.all([api.weights(user.id), api.bodyProfile(user.id), api.measures(user.id).catch(() => []), api.progressPhotos(user.id).catch(() => [])]);
+  const [weights, bp, fset, visits, prof, all, photos] = await Promise.all([api.weights(user.id), api.bodyProfile(user.id), api.foodSettings(user.id).catch(() => null), api.checkinDates(user.id).catch(() => []), api.getProfile(user.id).catch(() => null), api.measures(user.id).catch(() => []), api.progressPhotos(user.id).catch(() => [])]);
   const b = bp || {}, latest = weights.at(-1) ? +weights.at(-1).weight_kg : null, first = weights[0] ? +weights[0].weight_kg : null, goalW = b.goal_weight_kg != null ? +b.goal_weight_kg : null;
   const again = () => bodyView(user, head, true).catch(showError);
   const list = all.filter(x => x.part === part), last = list.at(-1);
   const wPts = weights.map(w => ({ v: +w.weight_kg, label: fmtDay(w.logged_on), day: w.logged_on }));
-  const adv = bodyAdvice(weights, goalW, b.goal_date, maintenance(b, latest), today);
+  const adv = b.age != null && b.age < 18 ? null : bodyAdvice(weights, goalW, b.goal_date, energy(b, latest, fset || {}, gymDays(visits, prof?.days_per_week, today), today), today, b.height_cm ? +b.height_cm : null);
   const firstP = photos[0], lastP = photos.length > 1 ? photos.at(-1) : null;
   const urls = photos.length ? await api.progressLinks([firstP, lastP].filter(Boolean).map(p => p.path)).catch(() => ({})) : {};
   const pic = p => (p ? `<button class="pp" data-pp="${p.id}" aria-label="${esc(t(`Photo from ${fmtDay(p.taken_on)}`, `${fmtDay(p.taken_on)} 嘅相`))}">${urls[p.path] ? `<img src="${esc(urls[p.path])}" alt="">` : ''}<span>${esc(fmtDay(p.taken_on))}</span></button>` : `<div class="pp empty muted small">${t('Your next photo goes here', '下一張相會擺喺度')}</div>`);

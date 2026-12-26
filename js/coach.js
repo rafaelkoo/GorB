@@ -3,6 +3,7 @@
 // - target pace: est. 1RM trend vs the pace the deadline needs
 // - body weight: trend vs the pace the goal date needs, as a daily calorie figure
 // Left out from FitTrack: the "weekly strength plan" guard for isolation lifts (no strength plan here).
+import { goalStep } from './energy.js';
 import { EX } from './exercises.js';
 import { MORE_COMPOUND } from './moreex.js';
 
@@ -214,29 +215,25 @@ export function targetAdvice(id, st) {
   }
 }
 
-// body weight goal vs pace. log = [{logged_on, weight_kg}], td = maintenance kcal (null if unknown)
-export function bodyAdvice(log, goalKg, goalDate, td, today) {
+// body weight goal vs pace. log = [{logged_on, weight_kg}], e = energy() (null if details are missing), so the
+// speed and the calories here are the same ones the Food page uses
+export function bodyAdvice(log, goalKg, goalDate, e, today, height) {
   const pts = log.map(x => ({ date: x.logged_on, v: +x.weight_kg }));
   if (!pts.length || !goalKg) return null;
-  const cur = pts.at(-1).v, diff = goalKg - cur;
-  if (Math.abs(diff) < 0.3) return { state: 'done', zh: '已經喺目標體重，保持而家嘅食量就得。', en: 'You are at your goal weight. Keep eating as you are.' };
-  const trend = weeklySlope(pts, 4);
-  const weeksLeft = goalDate ? days(today, goalDate) / 7 : null;
-  const losing = diff < 0, safe = cur * 0.01;   // about 1% of body weight per week at most
-  let need = weeksLeft && weeksLeft > 0 ? diff / weeksLeft : (losing ? -0.5 : 0.25);
-  const rawNeed = need, tooFast = losing ? -need > safe : need > 0.5;
-  if (tooFast) need = losing ? -safe : 0.5;
-  const kcal = Math.round(need * 7700 / 7 / 50) * 50, eat = td ? Math.max(1500, td + kcal) : null;
-  const onTrack = trend !== null && (losing ? trend <= need * 0.8 : trend >= need * 0.8);
-  const zh = (tooFast && weeksLeft > 0 ? `距離期限仲有 ${Math.ceil(weeksLeft)} 星期，照期限每星期要${losing ? '減' : '增'} ${Math.abs(rawNeed).toFixed(2)} kg，太快。按安全速度，每星期${losing ? '減' : '增'}約 ${Math.abs(need).toFixed(2)} kg。`
-    : `${weeksLeft && weeksLeft > 0 ? `距離期限仲有 ${Math.ceil(weeksLeft)} 星期，` : ''}每星期要${losing ? '減' : '增'}約 ${Math.abs(need).toFixed(2)} kg。`) +
-    `${trend === null ? '記錄多幾次體重就計到你而家嘅速度。' : `你最近每星期${trend < 0 ? '減' : '增'}緊 ${Math.abs(trend).toFixed(2)} kg，${onTrack ? '進度良好。' : '要調整。'}`}` +
-    (eat ? ` 建議每日食約 ${eat.toLocaleString()} kcal（維持量約 ${td.toLocaleString()}）。` : '') + `${tooFast ? ' 建議將期限延後，或者接受遲少少達標。' : ''}${eat === 1500 ? ' 已經係建議最低食量，唔好再減。' : ''}`;
-  const en = (tooFast && weeksLeft > 0 ? `${Math.ceil(weeksLeft)} weeks to your date would need ${Math.abs(rawNeed).toFixed(2)} kg a week, which is too fast. At a safe pace, aim for about ${Math.abs(need).toFixed(2)} kg a week. `
-    : `${weeksLeft && weeksLeft > 0 ? `${Math.ceil(weeksLeft)} weeks to your date, so ` : ''}aim to ${losing ? 'lose' : 'gain'} about ${Math.abs(need).toFixed(2)} kg a week. `) +
-    `${trend === null ? 'Log your weight a few more times to measure your pace.' : `Lately you're ${trend < 0 ? 'losing' : 'gaining'} ${Math.abs(trend).toFixed(2)} kg a week, ${onTrack ? 'which is on track.' : 'so adjust.'}`}` +
-    (eat ? ` Eat about ${eat.toLocaleString()} kcal a day (maintenance about ${td.toLocaleString()}).` : '') + `${tooFast ? ' Consider a later date.' : ''}${eat === 1500 ? ' That is the suggested minimum; don\'t go lower.' : ''}`;
-  return { state: onTrack ? 'ontrack' : trend === null ? 'nopace' : 'behind', zh, en, eat };
+  const cur = pts.at(-1).v, diff = goalKg - cur, n = v => v.toLocaleString('en-GB'), kgw = v => Math.abs(v).toFixed(2);
+  if (Math.abs(diff) < 0.5) return { state: 'done', zh: '已經喺目標體重，保持而家嘅食量就得。', en: 'You are at your goal weight. Keep eating as you are.' };
+  const g = e ? { why: e.why, tooFast: e.tooFast, needWeek: e.needWeek } : goalStep({ cur, goal: goalKg, date: goalDate, maint: 2400, height }, today);
+  if (g.why === 'low') return { state: 'behind', zh: '呢個目標體重低過你身高嘅健康範圍（BMI 18.5），所以唔會建議減食量。請先同醫生或者營養師傾。', en: 'That goal weight is under the healthy range for your height (BMI 18.5), so there is no plan to eat less. Please talk to a doctor or dietitian first.' };
+  const losing = diff < 0, need = e ? e.perWeek : g.delta * 7 / 7700, trend = weeklySlope(pts, 4), weeksLeft = goalDate ? days(today, goalDate) / 7 : 0;
+  const onTrack = trend !== null && (losing ? trend <= need * 0.8 : trend >= need * 0.8), wk = Math.ceil(weeksLeft), eta = e?.eta;
+  const when = eta ? { zh: ` 照呢個速度，大約 ${eta.slice(0, 4)} 年 ${+eta.slice(5, 7)} 月到。`, en: ` At that pace you get there around ${new Date(`${eta}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}.` } : { zh: '', en: '' };
+  const zh = (g.tooFast ? `距離期限仲有 ${wk} 星期，每星期要${losing ? '減' : '增'} ${kgw(g.needWeek)} kg，太快。安全啲係每星期${losing ? '減' : '增'}約 ${kgw(need)} kg。` : `${weeksLeft > 0 ? `距離期限仲有 ${wk} 星期，` : ''}每星期${losing ? '減' : '增'}約 ${kgw(need)} kg 就啱。`) + when.zh +
+    ` ${trend === null ? '記錄多幾次體重就計到你而家嘅速度。' : `你最近每星期${trend < 0 ? '減' : '增'}緊 ${kgw(trend)} kg，${onTrack ? '進度良好。' : '要調整。'}`}` +
+    (e ? ` 建議每日食約 ${n(e.eat)} kcal（你每日大約用 ${n(e.maint)}）。${e.floor ? '已經係建議最低食量，唔好再減。' : ''}` : '');
+  const en = (g.tooFast ? `${wk} weeks to your date would need ${kgw(g.needWeek)} kg a week, which is too fast. A safer pace is about ${kgw(need)} kg a week.` : `${weeksLeft > 0 ? `${wk} weeks to your date. ` : ''}Aim to ${losing ? 'lose' : 'gain'} about ${kgw(need)} kg a week.`) + when.en +
+    ` ${trend === null ? 'Log your weight a few more times to measure your pace.' : `Lately you're ${trend < 0 ? 'losing' : 'gaining'} ${kgw(trend)} kg a week, ${onTrack ? 'which is on track.' : 'so adjust.'}`}` +
+    (e ? ` Eat about ${n(e.eat)} kcal a day (you use about ${n(e.maint)}).${e.floor ? " That is the suggested minimum; don't go lower." : ''}` : '');
+  return { state: onTrack ? 'ontrack' : trend === null ? 'nopace' : 'behind', zh, en, eat: e?.eat ?? null };
 }
 
 // timed holds (weight × seconds): add 5 s each time; once every set reaches the plan's top time, add weight

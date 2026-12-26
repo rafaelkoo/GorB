@@ -1314,3 +1314,5 @@ canvas.dex-shadow { filter: brightness(0) opacity(.45); }
 .fcal > a u { display: block; justify-self: start; margin-left: 12%; max-width: 76%; height: 3px; border-radius: 3px; background: var(--blue); text-decoration: none; }
 .fcal > a.today { border-color: var(--dust); border-style: dashed; } .fcal > a.on { border: 2px solid var(--red); }
 #fcal[aria-busy] { opacity: .5; } #fcal { min-height: 380px; display: grid; align-content: start; gap: 10px; }
+
+.how-box { display: grid; gap: 10px; } .how-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); } .how-row small { display: block; font-size: .85rem; } .how-row b { white-space: nowrap; font-variant-numeric: tabular-nums; } .how-row.sum { font-weight: 700; } .how-row.sum b { font-size: 1.2rem; } .food-sum .how { justify-self: start; text-align: left; }
