@@ -5,6 +5,7 @@ import { t, fmtDay } from './i18n.js';
 import { esc, render, showError, toast } from './ui.js';
 import { FOODS, ukFoods, searchFoods } from './fooddata.js';
 import { foodTargets } from './me.js';
+import { gymDays, LIFE } from './energy.js';
 import { setFoodState } from './gamestate.js';
 import { shrinkPhoto } from './camera.js';
 import { ICON } from './icons.js';
@@ -36,10 +37,10 @@ const head = (title, sub = '') => `<div class="ex-head"><div><h3>${title}</h3>${
 export async function foodScreen(user, dayArg) {
   const today = api.ukToday(), day = /^\d{4}-\d\d-\d\d$/.test(dayArg || '') && dayArg <= today ? dayArg : today;
   const from = plus(day < plus(today, -30) ? day : today, -30);
-  let entries, mine, settings, body, weights;
-  try { [entries, mine, settings, body, weights] = await Promise.all([api.foodEntries(user.id, from), api.myFoods(user.id), api.foodSettings(user.id), api.bodyProfile(user.id), api.weights(user.id)]); }
+  let entries, mine, settings, body, weights, visits, prof;
+  try { [entries, mine, settings, body, weights, visits, prof] = await Promise.all([api.foodEntries(user.id, from), api.myFoods(user.id), api.foodSettings(user.id), api.bodyProfile(user.id), api.weights(user.id), api.checkinDates(user.id).catch(() => []), api.getProfile(user.id).catch(() => null)]); }
   catch (err) { render(`<section class="card"><p>${t('The food log couldn’t load. Check your signal and try again.', '載入唔到飲食記錄。檢查吓網絡再試。')}</p></section>`); showError(err); return; }
-  const weight = weights.at(-1) ? +weights.at(-1).weight_kg : null, tg = foodTargets(body || {}, weight, settings || {});
+  const weight = weights.at(-1) ? +weights.at(-1).weight_kg : null, tg = foodTargets(body || {}, weight, settings || {}, gymDays(visits, prof?.days_per_week, today), today);
   const goal = tg.pro?.goal, why = settings?.protein_target ? `<p class="muted small">${t('Your own target', '你自己定嘅目標')}</p>`
     : tg.pro ? `<p class="muted small">${tg.pro.kg} kg${tg.pro.capped ? t(' (weight at BMI 30)', '（BMI 30 嘅體重）') : ''} × ${tg.pro.per} g${goal ? t(`, for: ${goal.en.toLowerCase()}`, `，目標：${goal.zh}`) : ` · <a class="link" href="#/me">${t('Pick a goal to fine-tune it', '揀返個目標會準啲')} ›</a>`}</p>` : '';
   const own = mine.map(ownFood), isToday = day === today, addTo = nowMeal();
@@ -66,7 +67,7 @@ export async function foodScreen(user, dayArg) {
       <nav class="cal-nav" aria-label="${t('Day', '日子')}"><a class="icon-btn" href="#/food/${plus(day, -1)}" aria-label="${t('Day before', '前一日')}">‹</a><button class="icon-btn" id="calBtn" aria-label="${t('Choose a day on the calendar', '喺月曆揀日子')}">${ICON.cal(20)}</button>${isToday ? '' : `<a class="icon-btn" href="#/food/${plus(day, 1)}" aria-label="${t('Day after', '後一日')}">›</a>`}</nav></header>
     <section class="card food-sum">
       <div class="card-head"><h3>${isToday ? t('Today', '今日') : esc(fmtDay(day))}</h3><button class="link-btn" id="targets">${t('Targets', '每日目標')} ›</button></div>
-      ${tg.kcal ? `<p class="big-num"><span data-count="${Math.round(Math.abs(left))}">${r0(Math.abs(left))}</span><small>kcal ${left >= 0 ? t('left', '剩返') : t('over', '多咗')}<br>${r0(tot.kcal)} / ${r0(tg.kcal)}</small></p>${bar(tot.kcal, tg.kcal)}`
+      ${tg.kcal ? `<p class="big-num"><span data-count="${Math.round(Math.abs(left))}">${r0(Math.abs(left))}</span><small>kcal ${left >= 0 ? t('left', '剩返') : t('over', '多咗')}<br>${r0(tot.kcal)} / ${r0(tg.kcal)}</small></p>${bar(tot.kcal, tg.kcal)}<button class="link-btn how" id="how">${!tg.e || tg.e.asked ? t('How this is worked out', '點計出嚟') : t('Two quick questions make this fit you', '答兩條問題，個目標會準啲')} ›</button>`
         : `<p class="big-num"><span>${r0(tot.kcal)}</span><small>kcal</small></p>${tg.minor ? '' : `<p class="muted small">${t('Add your height, age and weight for a daily target, or set your own.', '填埋身高、年齡同體重就計到每日目標，或者自己定。')} <a class="link" href="#/me">${t('My details', '我嘅資料')} ›</a></p>`}`}
       ${!weight && !tg.minor && !settings?.protein_target ? `<form id="kgForm" class="kg-form"><p><b>${t('How much protein do you need?', '你一日要幾多蛋白質？')}</b></p><div class="kg-row"><input id="kg" inputmode="decimal" placeholder="${t('Your weight, kg', '你嘅體重 kg')}" aria-label="${t('Your weight in kg', '你嘅體重 kg')}"><button class="ghost">${t('Work it out', '計吓')}</button></div></form>` : ''}
       ${tg.protein ? `<div class="card-head"><b>${t('Protein', '蛋白質')} ${r0(tot.protein)} g</b><span class="muted small">${tot.protein >= tg.protein ? t('Target hit', '夠喇') : t(`${r0(tg.protein - tot.protein)} g to go`, `仲差 ${r0(tg.protein - tot.protein)} g`)}</span></div>${bar(tot.protein, tg.protein, 'pro')}${why}` : `<p><b>${t('Protein', '蛋白質')} ${r0(tot.protein)} g</b></p>`}
@@ -88,6 +89,7 @@ export async function foodScreen(user, dayArg) {
   el.querySelector('#find').onclick = () => finder(isToday ? addTo : 'lunch');
   el.querySelector('#targets').onclick = targetSheet;
   el.querySelector('#calBtn').onclick = calSheet;
+  el.querySelector('#how')?.addEventListener('click', howSheet);
   el.querySelector('#shot').onclick = () => openPhoto(isToday ? addTo : 'lunch');
   if (photoOn === null) { photoOn = false; api.foodPhotoOn().then(v => { photoOn = v; }); }
   el.querySelector('#kgForm')?.addEventListener('submit', async e => {
@@ -307,6 +309,35 @@ export async function foodScreen(user, dayArg) {
     box.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { show = b.dataset.show; box.querySelectorAll('[data-show]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }); if (seen.has(month)) draw(seen.get(month)); });
     out.onclick = e => { if (e.target.closest('a')) box.remove(); };   // the link itself changes the page
     load();
+  }
+
+  // ---------- how the calorie target is worked out, and the two answers it needs ----------
+  function howSheet() {
+    let act = settings?.activity || null, mins = settings?.gym_minutes || 60;
+    const box = sheet(t('How this is worked out', '點計出嚟'), `${head(t('How your daily target is worked out', '每日目標點計出嚟'))}<div id="hw" class="how-box"></div>`), hw = box.querySelector('#hw');
+    const ACT = { sit: ['Mostly sitting', '多數坐'], feet: ['Mostly on your feet', '多數企或者行'], labour: ['Physical work', '體力勞動'] };
+    const chips = (name, list, on) => `<div class="chips wrap" role="group">${list.map(([v, l]) => `<button type="button" data-${name}="${v}" class="${v === on ? 'on' : ''}" aria-pressed="${v === on}">${l}</button>`).join('')}</div>`;
+    const draw = () => {
+      const x = foodTargets(body || {}, weight, { ...(settings || {}), activity: act, gym_minutes: mins, kcal_target: null }, gymDays(visits, prof?.days_per_week, today), today).e;
+      const line = (l, v, sub = '', cls = '') => `<div class="how-row ${cls}"><span>${l}${sub ? `<small class="muted">${sub}</small>` : ''}</span><b>${v}</b></div>`, sign = v => `${v < 0 ? '−' : '+'}${r0(Math.abs(v))}`;
+      const why = x && { lose: t(`Goal ${x.goal} kg: about ${Math.abs(x.perWeek).toFixed(2)} kg less a week`, `目標 ${x.goal} kg：每星期減約 ${Math.abs(x.perWeek).toFixed(2)} kg`), gain: t(`Goal ${x.goal} kg: about ${Math.abs(x.perWeek).toFixed(2)} kg more a week`, `目標 ${x.goal} kg：每星期增約 ${Math.abs(x.perWeek).toFixed(2)} kg`), there: t('You are at your goal weight', '已經喺目標體重'),
+        plan: goal ? t(goal.en, goal.zh) : '', none: t('No goal set', '未定目標'), low: t('No cut: that would take you under a healthy weight', '唔減：會低過健康體重') }[x.why];
+      hw.innerHTML = `<p><b>${t('Away from the gym, your days are', '除咗做 gym，你平日')}</b></p>${chips('act', Object.keys(LIFE).map(k => [k, t(...ACT[k])]), act)}
+        <p><b>${t('A gym visit usually lasts', '每次做 gym 大約')}</b></p>${chips('min', [[30, 30], [45, 45], [60, 60], [90, 90], [120, 120]].map(([v]) => [v, t(`${v} min`, `${v} 分鐘`)]), mins)}
+        ${x ? `<div class="how-list">${line(t('Everyday life', '日常消耗'), r0(x.life), act ? '' : t('Using a middle guess until you answer', '未答之前用中間數'))}
+          ${line(t('Gym, spread over the week', '做 gym，平均落每日'), sign(x.gymDay), x.gym.from === 'real' ? t(`${x.gym.n} days a week, from your check-ins over the last 4 weeks`, `每星期 ${x.gym.n} 日，跟你最近 4 星期打卡`) : t(`${x.gym.n} days a week, your target until there are 2 weeks of check-ins`, `每星期 ${x.gym.n} 日，未夠兩星期打卡，先用你嘅目標`))}
+          ${line(t('You use about', '你每日大約用'), r0(x.maint), '', 'sum')}
+          ${x.delta || why ? line(t('For your goal', '為咗目標'), x.delta ? sign(x.delta) : '0', why) : ''}
+          ${line(t('Eat about', '每日食約'), `${r0(x.eat)} kcal`, x.floor ? t('This is the lowest we suggest', '呢個係建議嘅最低食量') : '', 'sum')}</div>
+          ${x.tooFast ? `<p class="advice">${t(`Your date would need ${x.needWeek.toFixed(1)} kg a week, which is too fast. At this pace you get there around ${new Date(`${x.eta}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}.`, `照你定嘅日期，每星期要${x.why === 'lose' ? '減' : '增'} ${x.needWeek.toFixed(1)} kg，太快。照呢個速度，大約 ${x.eta?.slice(0, 4)} 年 ${+(x.eta || '').slice(5, 7)} 月到。`)}</p>` : ''}
+          ${settings?.kcal_target ? `<p class="advice">${t(`You set your own target of ${r0(settings.kcal_target)} kcal, so the page uses that. Clear it under Targets to use this one.`, `你自己定咗 ${r0(settings.kcal_target)} kcal，所以頁面用緊嗰個。想用呢個，去「每日目標」清空。`)}</p>` : ''}`
+          : `<p class="muted">${t('Fill in your height, age and weight first.', '請先填身高、年齡同體重。')} <a class="link" href="#/me" data-close>${t('My details', '我嘅資料')} ›</a></p>`}
+        <button id="hwSave" ${act ? '' : 'disabled'}>${t('Save', '儲存')}</button>
+        <p class="muted small">${t('Gym days are already in here, so don’t eat extra on the days you train. The formula can easily be 10% out for one person: go by how your weight moves over a few weeks. Pregnant, breastfeeding, or have a health condition or an eating problem? Ask a doctor or dietitian instead.', '做 gym 已經計咗入去，所以練嗰日唔使食多。條式對個別人好易差 10%，要睇幾星期嘅體重變化。懷孕、餵母乳、有健康問題或者飲食問題，請問醫生或者營養師。')}</p>`;
+      hw.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { act = b.dataset.act; draw(); }); hw.querySelectorAll('[data-min]').forEach(b => b.onclick = () => { mins = +b.dataset.min; draw(); });
+      hw.querySelector('#hwSave').onclick = e => { e.currentTarget.disabled = true; change(box, () => api.saveFoodSettings(user.id, { show_tab: true, activity: act, gym_minutes: mins }), t('Target updated', '目標已更新')); };
+    };
+    draw();
   }
 
   // ---------- targets ----------

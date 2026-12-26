@@ -16,6 +16,7 @@ import { esc, render, busy, showError, toast, wireLangSwitch } from './ui.js';
 import { importFitTrack } from './importer.js';
 import { pop, popAfter } from './motion.js';
 import { targetStatus, targetAdvice, e1rm } from './coach.js';
+import { PLAN, energy, gymDays } from './energy.js';
 
 // FitTrack goals (same ids)
 export const GOALS = [
@@ -26,19 +27,9 @@ export const GOALS = [
   { id: 'endurance', en: 'Cardio & endurance', zh: '心肺耐力' },
   { id: 'wellness', en: 'General wellness', zh: '健康保持' }
 ];
-// calories vs maintenance and protein per kg body weight for each goal.
-// lose_weight and build_muscle are FitTrack's numbers; the others are rough middle values.
-const PLAN = {
-  lose_weight: { kcal: -550, protein: 1.8 }, build_muscle: { kcal: 400, protein: 2.0 }, recomp: { kcal: -250, protein: 2.0 },
-  strength: { kcal: 200, protein: 1.8 }, endurance: { kcal: 0, protein: 1.4 }, wellness: { kcal: 0, protein: 1.2 }
-};
 const bmi = (w, h) => +(w / ((h / 100) ** 2)).toFixed(1);
 // same bands as FitTrack
 const bmiLabel = b => b < 18.5 ? t('Underweight', '過輕') : b < 23 ? t('Healthy', '正常') : b < 27.5 ? t('Overweight', '過重') : t('Obese', '肥胖');
-// Mifflin–St Jeor × 1.55 (moderately active), as in FitTrack; FitTrack had no sex field and used the male constant
-const tdee = (w, h, a, sex) => Math.round((10 * w + 6.25 * h - 5 * a + (sex === 'female' ? -161 : 5)) * 1.55);
-export const maintenance = (b, w) => (w && b?.height_cm && b?.age ? tdee(w, +b.height_cm, b.age, b.sex) : null);
-
 // protein a day needs only a weight; the goal sets how much per kg. Well above a healthy weight, a per-kg
 // figure overshoots, so the weight that counts stops at BMI 30 when we know the height.
 export function proteinFor(b, w) {
@@ -46,12 +37,11 @@ export function proteinFor(b, w) {
   const per = PLAN[b?.goal_id]?.protein ?? 1.6, cap = b?.height_cm ? 30 * (b.height_cm / 100) ** 2 : Infinity, kg = Math.min(w, cap);
   return { g: Math.round(kg * per), per, kg: Math.round(kg * 10) / 10, capped: w > cap, goal: GOALS.find(g => g.id === b?.goal_id) || null };
 }
-// daily calories and protein for the Food tab: your own numbers first, otherwise worked out as on this page.
-// Never below 1,200 (women) or 1,500; under 18 there is no calorie target at all.
-export function foodTargets(b, w, s) {
-  const minor = b.age != null && b.age < 18, plan = PLAN[b.goal_id], m = maintenance(b, w), low = b.sex === 'female' ? 1200 : 1500;
-  const pro = minor ? null : proteinFor(b, w), auto = { kcal: m && !minor ? Math.round(Math.max(low, m + (plan ? plan.kcal : 0)) / 10) * 10 : null, protein: pro?.g || null };
-  return { minor, pro, auto, kcal: minor ? null : s.kcal_target || auto.kcal, protein: s.protein_target || auto.protein };
+// daily calories and protein for the Food tab: your own numbers first, otherwise worked out (energy.js).
+// Under 18 there is no calorie target at all.
+export function foodTargets(b, w, s, gym, today) {
+  const minor = b.age != null && b.age < 18, pro = minor ? null : proteinFor(b, w), e = energy(b, w, s, gym, today), auto = { kcal: e?.eat || null, protein: pro?.g || null };
+  return { minor, pro, auto, e, kcal: minor ? null : s.kcal_target || auto.kcal, protein: s.protein_target || auto.protein };
 }
 
 // the follow-up questions for the chosen goal (FitTrack's GQS)
@@ -117,17 +107,16 @@ function askTarget(title, hint, value) {
 }
 
 export async function meScreen(user) {
-  const [profile, body, weights, targets, history, weekDays] = await Promise.all([
+  const [profile, body, weights, targets, history, weekDays, fset, visits] = await Promise.all([
     api.getProfile(user.id), api.bodyProfile(user.id), api.weights(user.id), api.liftTargets(user.id),
-    api.liftHistory(user.id), api.daysThisWeek(user.id)
+    api.liftHistory(user.id), api.daysThisWeek(user.id), api.foodSettings(user.id).catch(() => null), api.checkinDates(user.id).catch(() => [])
   ]);
   const b = body || {};
   const sessions = bySession(history);
   const latest = weights.at(-1)?.weight_kg != null ? +weights.at(-1).weight_kg : null;
   const target = profile.days_per_week;
   const canCalc = latest && b.height_cm && b.age;
-  const plan = PLAN[b.goal_id];
-  const maint = maintenance(b, latest);
+  const eat = canCalc ? foodTargets(b, latest, fset || {}, gymDays(visits, target, api.ukToday()), api.ukToday()) : null;
 
   const el = render(`
     <header class="page-head me-head">
@@ -172,11 +161,11 @@ export async function meScreen(user) {
       ${goalQuestionsHtml(b, profile)}
       ${canCalc ? `<div class="stats four">
           <div><span class="muted">BMI</span><b>${bmi(latest, +b.height_cm)}</b><span class="muted small">${bmiLabel(bmi(latest, +b.height_cm))}</span></div>
-          <div><span class="muted">${t('Calories', '卡路里')}</span><b>${plan ? maint + plan.kcal : maint}</b><span class="muted small">kcal / ${t('day', '日')}</span></div>
+          <div><span class="muted">${t('Calories', '卡路里')}</span><b>${eat.kcal ? eat.kcal.toLocaleString('en-GB') : '—'}</b><span class="muted small">${eat.kcal ? `kcal / ${t('day', '日')}` : t('18 and over', '18 歲以上')}</span></div>
           <div><span class="muted">${t('Protein', '蛋白質')}</span><b>${proteinFor(b, latest).g} g</b><span class="muted small">/ ${t('day', '日')}</span></div>
           <div><span class="muted">${t('Water', '飲水')}</span><b>${(latest * 0.033).toFixed(1)} L</b><span class="muted small">/ ${t('day', '日')}</span></div>
         </div>
-        <p class="muted small">${t(`Rough guide from your details (maintenance about ${maint} kcal${plan ? `, ${plan.kcal >= 0 ? '+' : ''}${plan.kcal} for your goal` : ''}). Not medical advice.`, `根據你嘅資料大概估計（維持體重大約 ${maint} kcal${plan ? `，目標調整 ${plan.kcal >= 0 ? '+' : ''}${plan.kcal}` : ''}）。唔係醫療建議。`)}</p>`
+        <p class="muted small">${eat.e ? t(`You use about ${eat.e.maint.toLocaleString('en-GB')} kcal a day.`, `你每日大約用 ${eat.e.maint.toLocaleString('en-GB')} kcal。`) + ' ' : ''}${foodOn() && eat.e ? `<a class="link" href="#/food">${t('How it’s worked out is on the Food page', '點計出嚟，睇「飲食」頁')} ›</a> ` : ''}${t('A rough guide, not medical advice.', '大概估計，唔係醫療建議。')}</p>`
       : `<p class="muted">${t('Fill in your height and age, and log your weight on the Progress tab, to see BMI, calories, protein and water for your goal.', '填埋身高同年齡，再喺「進度」記錄體重，就會計到 BMI、卡路里、蛋白質同飲水量。')} <a class="link" href="#/prog/body">${t('Log weight', '記錄體重')} ›</a></p>`}
     </section>
 

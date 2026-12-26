@@ -314,7 +314,7 @@ export const deleteFood = id => sb.from('food_entries').delete().eq('id', id).th
 export const myFoods = userId => sb.from('my_foods').select('id, name, serving_g, kcal, protein, carbs, fat').eq('user_id', userId).order('created_at', { ascending: false }).then(must);
 export const addMyFood = row => sb.from('my_foods').insert(row).select('id, name, serving_g, kcal, protein, carbs, fat').single().then(must);
 export const deleteMyFood = id => sb.from('my_foods').delete().eq('id', id).then(must);
-export const foodSettings = userId => sb.from('food_settings').select('show_tab, kcal_target, protein_target').eq('user_id', userId).maybeSingle().then(must);
+export const foodSettings = userId => sb.from('food_settings').select('show_tab, kcal_target, protein_target, activity, gym_minutes').eq('user_id', userId).maybeSingle().then(must);
 export const saveFoodSettings = (userId, fields) => sb.from('food_settings').upsert({ user_id: userId, ...fields, updated_at: new Date().toISOString() }, { onConflict: 'user_id' }).then(must);
 // photo estimate (Edge Function food-photo): the photo goes to the AI and is never stored
 export async function foodPhotoOn() {
