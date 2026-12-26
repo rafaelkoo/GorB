@@ -1297,3 +1297,7 @@ canvas.dex-shadow { filter: brightness(0) opacity(.45); }
 .est-row label { position: relative; } .est-row input { width: 100%; padding-right: 28px; } .est-row label span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--dust); }
 .kg-form { display: grid; gap: 8px; } .kg-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; } #shot { display: flex; align-items: center; justify-content: center; gap: 8px; } #shot[hidden] { display: none; }
 .photo-est .file-btn { gap: 8px; }
+
+/* graphs that draw themselves (js/chartfx.js) */
+.lc-stop { stop-color: var(--chalk); } .lc-tip { fill: var(--red); filter: drop-shadow(0 0 5px var(--red)); pointer-events: none; }
+.mini circle { fill: var(--dust); transform-box: fill-box; transform-origin: center; } .mini.up circle { fill: #4fc27f; } .mini.flat circle { fill: var(--yellow); } .mini.down circle { fill: #ff8f88; }

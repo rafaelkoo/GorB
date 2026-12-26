@@ -6,6 +6,7 @@ import { gameOn, setGameState, foodOn, setFoodState } from './gamestate.js';
 import { exportSheet } from './export.js';
 import { BIG_FOUR } from './exercises.js';
 import { GQS, STD } from './ftdata.js';
+import { theme, setTheme } from './theme.js';
 import { t, getLang, setLang, langSwitchHtml, fmtDay } from './i18n.js';
 import { exName, kg, picker, bySession, prOf } from './tracker.js';
 import { pushSupported, pushState, enablePush, disablePush, testNotification } from './push.js';
@@ -212,6 +213,7 @@ export async function meScreen(user) {
       <div class="setting"><span>${t('Name', '名')}</span><form id="rename" class="inline"><input id="nm" maxlength="40" value="${esc(profile.display_name)}" aria-label="${t('Name', '名')}"><button class="ghost">${t('Save', '儲存')}</button></form></div>
       ${pushSupported() ? `<div class="setting col"><span>${t('Notifications', '通知')}</span><p id="nstate" class="muted small">…</p>
         <div class="row"><button id="non" hidden>${t('Turn on', '開')}</button><button id="ntest" class="ghost" hidden>${t('Send test', '測試')}</button><button id="noff" class="ghost" hidden>${t('Turn off', '關')}</button></div></div>` : ''}
+      <div class="setting"><span>${t('Look', '外觀')}</span><div class="seg two" role="group" aria-label="${t('Look', '外觀')}">${[['dark', t('Dark', '深色')], ['light', t('Light', '淺色')]].map(([k, l]) => `<button type="button" data-theme="${k}" class="${theme() === k ? 'on' : ''}" aria-pressed="${theme() === k}">${l}</button>`).join('')}</div></div>
       <div class="setting"><span>${t('My data', '我嘅資料')}</span><button id="exportBtn" class="ghost small-btn">${t('Export CSV', '匯出 CSV')}</button></div>
       <button id="signout" class="ghost danger">${t('Sign out', '登出')}</button>
       <p class="muted small" id="appVer">${t('Version', '版本')}: …</p>
@@ -238,6 +240,7 @@ export async function meScreen(user) {
     try { await api.updateProfile(user.id, { game_on: v }); setGameState(v); const y = scrollY; await again(); scrollTo(0, y); toast(v ? t('Game on', '遊戲開咗') : t('Game off. Everything is kept.', '遊戲熄咗，所有嘢都會留低。')); }
     catch (err) { e.target.checked = !v; showError(err); }
   };
+  el.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => { setTheme(b.dataset.theme); el.querySelectorAll('[data-theme]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }); });
   el.querySelector('#exportBtn').onclick = () => exportSheet(user);
   // the version: the name of the app copy the service worker saved on this phone
   try { caches.keys().then(k => { const v = k.filter(n => n.startsWith('gob-v')).sort().pop(); const p = el.querySelector('#appVer'); if (p) p.textContent = `${t('Version', '版本')}: ${v ? v.replace('gob-', '') : t('not saved yet', '未儲存')}`; }); } catch {}
