@@ -49,3 +49,17 @@ export function energy(b, w, s, gym, today) {
   return { rest: round10(rest), life, gymDay, maint, delta: real, eat, floor, why: g.why, tooFast: !!g.tooFast, needWeek: g.needWeek, perWeek: real * 7 / KG, weeks,
     eta: weeks ? new Date(Date.parse(today) + weeks * 7 * 864e5).toISOString().slice(0, 10) : null, gym, mins, asked: !!s?.activity, goal, weight: w };
 }
+
+// Is this goal sensible, and when would you get there? Works without height and age too, on typical numbers.
+export function forecast(b, w, s, gym, today) {
+  const goal = b?.goal_weight_kg != null ? +b.goal_weight_kg : null; if (!w || !goal) return null;
+  if (b.age != null && b.age < 18) return { why: 'minor' };
+  const e = energy(b, w, s, gym, today), h = b.height_cm ? +b.height_cm : null, g = goalStep({ cur: w, goal, date: b.goal_date, maint: 2400, height: h, goalId: b.goal_id }, today);
+  const why = e?.why ?? g.why, day = e ? e.delta : g.delta; if (!['lose', 'gain'].includes(why)) return { why };
+  if (Math.abs(day) < 20) return { why, stuck: true };   // already at the lowest sensible intake
+  const at = kg => { const wk = Math.abs(kg - w) * KG / Math.abs(day) / 7; return { weeks: wk, date: new Date(Date.parse(today) + Math.ceil(wk * 7) * 864e5).toISOString().slice(0, 10) }; };
+  const dir = goal < w ? -1 : 1, end = at(goal), past = !!b.goal_date && b.goal_date <= today;
+  // next stop: the next round 5 kg on the way, when the whole way is long
+  let next = null; if (Math.abs(goal - w) > 6) { let n = dir < 0 ? Math.ceil(w / 5) * 5 - 5 : Math.floor(w / 5) * 5 + 5; if (Math.abs(n - w) < 1) n += dir * 5; next = { kg: n, left: Math.round(Math.abs(n - w) * 10) / 10, from: n - dir * 5, ...at(n) }; }
+  return { why, tooFast: e ? e.tooFast : !!g.tooFast, past, needWeek: e ? e.needWeek : g.needWeek, perWeek: day * 7 / KG, weeks: end.weeks, date: end.date, next, rough: !e };
+}

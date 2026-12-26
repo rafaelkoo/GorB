@@ -1316,3 +1316,5 @@ canvas.dex-shadow { filter: brightness(0) opacity(.45); }
 #fcal[aria-busy] { opacity: .5; } #fcal { min-height: 380px; display: grid; align-content: start; gap: 10px; }
 
 .how-box { display: grid; gap: 10px; } .how-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); } .how-row small { display: block; font-size: .85rem; } .how-row b { white-space: nowrap; font-variant-numeric: tabular-nums; } .how-row.sum { font-weight: 700; } .how-row.sum b { font-size: 1.2rem; } .food-sum .how { justify-self: start; text-align: left; }
+
+#goalHint:empty { display: none; } #goalHint { display: grid; gap: 8px; justify-items: start; } #goalHint .advice { margin: 0; width: 100%; } #goalHint small { display: block; margin-top: 4px; } .next-stop { display: grid; gap: 8px; }

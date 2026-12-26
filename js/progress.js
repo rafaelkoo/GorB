@@ -9,7 +9,7 @@ import { openExercise } from './exsheet.js';
 import { coverage, coverageRows } from './score.js';
 import { reviewDue } from './review.js';
 import { strengthCardHtml } from './me.js';
-import { energy, gymDays } from './energy.js';
+import { energy, gymDays, forecast } from './energy.js';
 import { bodyAdvice } from './coach.js';
 import { trendOf, volumeOf } from './trend.js';
 import { lineChart, wireCharts, miniLine, fitLine, trendText } from './chart.js';
@@ -154,6 +154,7 @@ async function bodyView(user, head, still = false) {
   const list = all.filter(x => x.part === part), last = list.at(-1);
   const wPts = weights.map(w => ({ v: +w.weight_kg, label: fmtDay(w.logged_on), day: w.logged_on }));
   const adv = b.age != null && b.age < 18 ? null : bodyAdvice(weights, goalW, b.goal_date, energy(b, latest, fset || {}, gymDays(visits, prof?.days_per_week, today), today), today, b.height_cm ? +b.height_cm : null);
+  const fc = forecast(b, latest, fset || {}, gymDays(visits, prof?.days_per_week, today), today), stop = fc?.next;
   const firstP = photos[0], lastP = photos.length > 1 ? photos.at(-1) : null;
   const urls = photos.length ? await api.progressLinks([firstP, lastP].filter(Boolean).map(p => p.path)).catch(() => ({})) : {};
   const pic = p => (p ? `<button class="pp" data-pp="${p.id}" aria-label="${esc(t(`Photo from ${fmtDay(p.taken_on)}`, `${fmtDay(p.taken_on)} 嘅相`))}">${urls[p.path] ? `<img src="${esc(urls[p.path])}" alt="">` : ''}<span>${esc(fmtDay(p.taken_on))}</span></button>` : `<div class="pp empty muted small">${t('Your next photo goes here', '下一張相會擺喺度')}</div>`);
@@ -164,6 +165,8 @@ async function bodyView(user, head, still = false) {
         <div><span class="muted">${t('Change', '變化')}</span><b>${weights.length > 1 ? `${latest - first > 0 ? '+' : ''}${+(latest - first).toFixed(1)} kg` : '—'}</b></div></div>
       ${lineChart(wPts, { fmt: kg, goal: goalW, label: t('Body weight', '體重'), trend: true })}
       ${(() => { const f = fitLine(wPts); return f ? `<p class="muted small">${trendText(f, v => `${(+v).toFixed(1)} kg`)}</p>` : ''; })()}
+      ${stop ? `<div class="next-stop"><div class="card-head"><b>${t(`Next stop: ${kg(stop.kg)}`, `下一站：${kg(stop.kg)}`)}</b><span class="muted small">${t(`${stop.left} kg to go, about ${Math.ceil(stop.weeks)} week${Math.ceil(stop.weeks) === 1 ? '' : 's'}`, `仲差 ${stop.left} kg，大約 ${Math.ceil(stop.weeks)} 星期`)}</span></div>
+        <span class="bar live" role="img" aria-label="${t(`${kg(stop.from)} to ${kg(stop.kg)}`, `${kg(stop.from)} 到 ${kg(stop.kg)}`)}"><i style="width:${Math.max(3, Math.min(100, Math.round(Math.abs(latest - stop.from) / 5 * 100)))}%"></i></span></div>` : ''}
       ${adv ? `<p class="advice ${adv.state}">${esc(t(adv.en, adv.zh))}</p>` : ''}
       <form id="wlog" class="inline"><input id="w" inputmode="decimal" placeholder="${t('Today’s weight (kg)', '今日體重（kg）')}" aria-label="${t('Today’s weight in kg', '今日體重 kg')}"><button>${t('Log', '記錄')}</button></form></section>
     <section class="card"><div class="card-head"><h3>${t('Measurements', '身體尺寸')}</h3><span class="muted small">${t('Once a month is plenty', '每月量一次就夠')}</span></div>

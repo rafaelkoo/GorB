@@ -16,7 +16,7 @@ import { esc, render, busy, showError, toast, wireLangSwitch } from './ui.js';
 import { importFitTrack } from './importer.js';
 import { pop, popAfter } from './motion.js';
 import { targetStatus, targetAdvice, e1rm } from './coach.js';
-import { PLAN, energy, gymDays } from './energy.js';
+import { PLAN, energy, gymDays, forecast } from './energy.js';
 
 // FitTrack goals (same ids)
 export const GOALS = [
@@ -178,6 +178,7 @@ export async function meScreen(user) {
           <option value="male" ${b.sex === 'male' ? 'selected' : ''}>${t('Male', '男')}</option><option value="female" ${b.sex === 'female' ? 'selected' : ''}>${t('Female', '女')}</option></select></label>
         <label class="field">${t('Goal weight (kg)', '目標體重（kg）')}<input name="goal_weight_kg" inputmode="decimal" value="${b.goal_weight_kg ?? ''}"></label>
         <label class="field">${t('Goal date (optional)', '目標日期（可以唔填）')}<input name="goal_date" type="date" value="${b.goal_date ?? ''}"></label>
+        <div class="full" id="goalHint" aria-live="polite"></div>
         <label class="switch full"><input type="checkbox" name="share_body" ${b.share_body ? 'checked' : ''}>
           <span>${t('Show my body details to my groups', '俾 group 睇我嘅身體資料')}<small class="muted">${t('Off: only you see height, age, weight and goal. On: groupmates see them and you join the weight change ranking.', '關：得你自己睇到身高、年齡、體重同目標。開：group 入面嘅人睇到，你亦會加入體重變化排名。')}</small></span></label>
         <button class="full">${t('Save details', '儲存資料')}</button>
@@ -270,6 +271,26 @@ export async function meScreen(user) {
   el.querySelectorAll('[data-goal]').forEach(btn => btn.onclick = async () => {
     try { await api.saveBodyProfile(user.id, { goal_id: btn.dataset.goal === b.goal_id ? null : btn.dataset.goal }); await again(); popAfter(`[data-goal="${btn.dataset.goal}"]`); } catch (err) { showError(err); }
   });
+  // says straight away whether the goal is sensible, while it is being typed
+  const form = el.querySelector('#details'), hint = el.querySelector('#goalHint'), month = d => t(new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), `${d.slice(0, 4)} 年 ${+d.slice(5, 7)} 月`);
+  const checkGoal = () => {
+    const f = new FormData(form), n = k => num(f.get(k)), gw = n('goal_weight_kg'), gd = f.get('goal_date') || null, today = api.ukToday(), h = n('height_cm'), a = n('age');
+    if (!gw || gw < 30 || gw > 300) { hint.innerHTML = ''; return; }
+    if (!latest) { hint.innerHTML = `<p class="advice">${t('Log your weight first, then this says how long it takes.', '先記錄體重，就會話你知要幾耐。')} <a class="link" href="#/prog/body">${t('Log weight', '記錄體重')} ›</a></p>`; return; }
+    const x = forecast({ ...b, goal_weight_kg: gw, goal_date: gd, height_cm: h >= 100 && h <= 250 ? h : null, age: a, sex: f.get('sex') || null }, latest, fset || {}, gymDays(visits, target, today), today);
+    const lose = x.why === 'lose', kgw = v => Math.abs(v).toFixed(2), wk = Math.ceil(x.weeks || 0);
+    const pace = x.weeks ? t(`About ${kgw(x.perWeek)} kg ${lose ? 'less' : 'more'} a week is sensible: around ${wk} week${wk === 1 ? '' : 's'}, ${month(x.date)}.`, `每星期${lose ? '減' : '增'}約 ${kgw(x.perWeek)} kg 先合理：大約 ${wk} 星期，即 ${month(x.date)}。`) : '';
+    const [state, text, offer] = x.why === 'minor' ? ['', t('Under 18 there is no weight plan here. If your weight worries you, talk to a doctor or someone you trust.', '未滿 18 歲，呢度唔會計體重計劃。如果你擔心體重，可以同醫生或者信得過嘅人傾。')]
+      : x.why === 'low' ? ['behind', t('That is under the healthy range for your height (BMI 18.5). Please talk to a doctor or dietitian first.', '呢個目標低過你身高嘅健康範圍（BMI 18.5），請先同醫生或者營養師傾。')]
+      : x.why === 'there' ? ['done', t('You are already there.', '你已經喺目標體重。')]
+      : x.stuck ? ['behind', t('You are already near the lowest amount we suggest eating, so no date is worked out. A dietitian can help.', '你已經接近建議嘅最低食量，所以計唔到日期。可以搵營養師幫手。')]
+      : x.past ? ['behind', `${t('That date has passed.', '呢個日期已經過咗。')} ${pace}`, true]
+      : x.tooFast ? ['behind', `${t(`Too soon: that needs ${kgw(x.needWeek)} kg a week.`, `太趕：每星期要${lose ? '減' : '增'} ${kgw(x.needWeek)} kg。`)} ${pace}`, true]
+      : gd ? ['ontrack', t(`Sensible: about ${kgw(x.perWeek)} kg ${lose ? 'less' : 'more'} a week.`, `合理：每星期${lose ? '減' : '增'}約 ${kgw(x.perWeek)} kg。`)] : ['', pace, true];
+    hint.innerHTML = `<p class="advice ${state}">${text}${x.weeks ? ` <small class="muted">${t('It often slows down as you go, so treat this as the early end.', '越後期通常越慢，所以呢個係較快嘅估計。')}</small>` : ''}</p>${offer ? `<button type="button" class="ghost small-btn" id="useDate">${t(`Use ${fmtDay(x.date)} ${x.date.slice(0, 4)}`, `用 ${x.date.slice(0, 4)}年${fmtDay(x.date)}`)}</button>` : ''}`;
+    hint.querySelector('#useDate')?.addEventListener('click', () => { form.elements.goal_date.value = x.date; checkGoal(); toast(t('Date filled in. Save to keep it.', '日期填好咗，記得撳儲存。')); });
+  };
+  form.addEventListener('input', checkGoal); checkGoal();
   el.querySelector('#details').onsubmit = async e => {
     e.preventDefault();
     const f = new FormData(e.target);
