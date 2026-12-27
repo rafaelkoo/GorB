@@ -8,13 +8,24 @@ import { foodTargets } from './me.js';
 import { gymDays, LIFE } from './energy.js';
 import { setFoodState } from './gamestate.js';
 import { shrinkPhoto } from './camera.js';
+import { foodCam } from './foodcam.js';
 import { ICON } from './icons.js';
 
 import { getKey, saveKey, dropKey, askOwn } from './gemini.js';
 
+
+// Android can close the page while the gallery or camera app is open. This note survives that, so the person comes
+// back to the photo sheet and an explanation, not to a page that seems to have ignored them.
+const AWAY = 'gob_photo_away', away = {
+  set(meal) { try { sessionStorage.setItem(AWAY, JSON.stringify({ meal, at: Date.now() })); } catch { /* no reminder then */ } },
+  clear() { try { sessionStorage.removeItem(AWAY); } catch { /* same */ } },
+  take() { try { const x = JSON.parse(sessionStorage.getItem(AWAY)); away.clear(); return x && MEALS[x.meal] && Date.now() - x.at < 6e5 ? x.meal : null; } catch { return null; } }
+};
+
 let photoOn = null;   // may this person use the photo estimate? asked once per visit
 
 const MEALS = { breakfast: ['Breakfast', '早餐'], lunch: ['Lunch', '午餐'], dinner: ['Dinner', '晚餐'], snack: ['Snacks', '小食'] };
+let lostPhoto = away.take();   // read once, when the app loads
 const mealName = m => t(...MEALS[m]);
 const plus = (d, n) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const nowMeal = () => { const h = +new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', hour12: false }).format(new Date()); return h < 11 ? 'breakfast' : h < 16 ? 'lunch' : h >= 17 && h < 23 ? 'dinner' : 'snack'; };
@@ -88,6 +99,7 @@ export async function foodScreen(user, dayArg) {
 
   el.querySelector('#find').onclick = () => finder(isToday ? addTo : 'lunch');
   el.querySelector('#targets').onclick = targetSheet;
+  if (lostPhoto) { const back = lostPhoto; lostPhoto = null; if (getKey(user.id)) setTimeout(() => photoSheet(back, true)); }   // after the rest of this page is set up
   el.querySelector('#calBtn').onclick = calSheet;
   el.querySelector('#how')?.addEventListener('click', howSheet);
   el.querySelector('#shot').onclick = () => openPhoto(isToday ? addTo : 'lunch');
@@ -214,13 +226,24 @@ export async function foodScreen(user, dayArg) {
     };
     box.querySelector('#gkDel')?.addEventListener('click', () => { dropKey(user.id); box.remove(); toast(t('Key removed', 'Key 已刪除')); });
   }
-  function photoSheet(meal) {
+  function photoSheet(meal, lost = false) {
     let m = meal, main = null, left = null, items = [], ate = 1, unsure = null, busy = false, goes = null;
     const box = sheet(t('Estimate from a photo', '影相估熱量'), `${head(t('Estimate from a photo', '影相估熱量'))}<div id="ps" class="photo-est"></div>`), ps = box.querySelector('#ps');
     const b64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
-    const pick = (id, label, cam) => `<label class="file-btn">${cam ? ICON.camera(20) + ' ' : ''}${label}<input type="file" id="${id}" accept="image/*" ${cam ? 'capture="environment"' : ''}></label>`;
+    const pick = (id, label, cam) => `<label class="file-btn">${label}<input type="file" id="${id}" accept="image/*" ${cam ? 'capture="environment"' : ''}></label>`, shoot = (id, label) => `<button type="button" class="ghost" id="${id}">${ICON.camera(20)} ${label}</button>`;
+    let noCam = false;   // the in-app camera can't be used here: offer the phone's own camera instead
     const say = msg => bad(box, msg), clear = () => box.querySelector('.error')?.remove();
-    const take = async (e, set) => { const f = e.target.files[0]; if (!f) return; clear(); ps.setAttribute('aria-busy', 'true'); const lab = e.target.closest('label'); lab.dataset.wait = t('Opening…', '開緊…'); try { const { full } = await shrinkPhoto(f); set({ data: await b64(full), url: URL.createObjectURL(full) }); start(); } catch (err) { say(err.message); } finally { ps.removeAttribute('aria-busy'); delete lab.dataset.wait; e.target.value = ''; } };
+    const use = async (file, set, lab) => {
+      clear(); ps.setAttribute('aria-busy', 'true'); if (lab) lab.dataset.wait = t('Opening…', '開緊…');
+      try { const { full } = await shrinkPhoto(file); set({ data: await b64(full), url: URL.createObjectURL(full) }); start(); } catch (err) { say(err.message); }
+      finally { ps.removeAttribute('aria-busy'); if (lab) delete lab.dataset.wait; }
+    };
+    const take = async (e, set) => { away.clear(); const f = e.target.files[0]; if (f) await use(f, set, e.target.closest('label')); e.target.value = ''; };
+    const cam = async set => {
+      clear();
+      try { const shot = await foodCam(); if (shot && box.isConnected) await use(shot, set); }
+      catch (err) { noCam = true; start(); say(err.code === 'blocked' ? t('The camera is blocked for this app. Allow it in Chrome’s site settings, or use the phone’s camera or a saved photo.', '相機俾 Chrome 封鎖咗。去 Chrome 網站設定允許，或者用電話相機、揀相。') : t('No camera could be opened here. Use the phone’s camera or a saved photo.', '開唔到相機。可以用電話相機，或者揀相。')); }
+    };
     const WHY = { day: ['That’s your 5 photos for today. Search or type it in instead.', '今日 5 張用晒，可以改用搜尋或者自己入。'], month: ['The group’s photos for this month are used up.', '今個月嘅相片額度用晒。'], age: ['Photo estimates are for 18 and over. Fill in your age on the Me page.', '影相估算要滿 18 歲先用得，請喺「我」頁填年齡。'],
       key: ['Google no longer accepts your key. Tap “My key” to change it.', 'Google 唔再接受你條 key。撳「我條 key」更換。'], quota: ['Your Gemini key is over its limit for now. Try later, or search instead.', '你條 Gemini key 暫時用爆咗額度。遲啲再試，或者改用搜尋。'],
       off: ['Photo estimates aren’t turned on for you.', '你未開通影相估算。'], ai: ['The AI didn’t answer. Try again in a minute; it didn’t use up a go.', 'AI 冇回應，等一分鐘再試，唔會扣次數。'],
@@ -229,13 +252,17 @@ export async function foodScreen(user, dayArg) {
     function start() {
       ps.innerHTML = main ? `<div class="shots"><img src="${main.url}" alt="${t('Your meal', '你嗰餐')}">${left ? `<img src="${left.url}" alt="${t('What was left', '食剩嘅')}">` : ''}</div>
           ${field('pn', t('Anything the photo can’t show? (optional)', '有咩影唔到？（可以唔填）'), box.dataset.note || '', `maxlength="300" placeholder="${t('e.g. half the rice, no sauce', '例如：飯得半碗、走汁')}"`)}
-          <button id="go">${t('Estimate', '估吓')}</button><div class="row">${pick('left', left ? t('Change leftovers photo', '換食剩嘅相') : t('Add leftovers photo', '加食剩嘅相'), true)}<button class="ghost" id="other">${t('Different photo', '換第二張')}</button></div>`
-        : `<div class="row">${pick('cam', t('Take photo', '影相'), true)}${pick('lib', t('Choose photo', '揀相'), false)}</div>
+          <button id="go">${t('Estimate', '估吓')}</button><div class="row">${(noCam ? pick : shoot)('left', left ? t('Change leftovers photo', '換食剩嘅相') : t('Add leftovers photo', '加食剩嘅相'), true)}<button class="ghost" id="other">${t('Different photo', '換第二張')}</button></div>`
+        : `<div class="row">${noCam ? pick('cam', t('Phone’s camera', '電話相機'), true) : shoot('cam', t('Take photo', '影相'))}${pick('lib', t('Choose photo', '揀相'), false)}</div>
           <p class="muted small">${t('Put a fork, spoon or your hand next to the plate so the size is easier to judge.', '擺隻匙羹、叉或者隻手喺碟邊，份量會估得準啲。')}</p>`;
       ps.insertAdjacentHTML('beforeend', `<p class="muted small">${t('The photo is sent to Google Gemini to estimate it. This app doesn’t keep it. Leave people out of the picture.', '張相會傳去 Google Gemini 估算，本 app 唔會儲存。唔好影到人。')}${getKey(user.id) ? ` <button type="button" class="link-btn" id="myKey">${t('My key', '我條 key')} ›</button>` : ''}</p>`);
       ps.querySelector('#myKey')?.addEventListener('click', () => { box.remove(); keySheet(meal); });
-      ps.querySelector('#cam')?.addEventListener('change', e => take(e, x => { main = x; })); ps.querySelector('#lib')?.addEventListener('change', e => take(e, x => { main = x; }));
-      ps.querySelector('#left')?.addEventListener('change', e => { box.dataset.note = ps.querySelector('#pn').value; take(e, x => { left = x; }); });
+      const setMain = x => { main = x; }, setLeft = x => { left = x; }, keep = () => { const n = ps.querySelector('#pn'); if (n) box.dataset.note = n.value; };
+      ps.querySelector('button#cam')?.addEventListener('click', () => cam(setMain)); ps.querySelector('button#left')?.addEventListener('click', () => { keep(); cam(setLeft); });
+      ps.querySelectorAll('input[type=file]').forEach(i => {
+        i.addEventListener('click', () => away.set(m)); i.addEventListener('cancel', away.clear);
+        i.addEventListener('change', e => { keep(); take(e, i.id === 'left' ? setLeft : setMain); });
+      });
       ps.querySelector('#other')?.addEventListener('click', () => { main = left = null; clear(); start(); });
       ps.querySelector('#go')?.addEventListener('click', go);
     }
@@ -273,6 +300,7 @@ export async function foodScreen(user, dayArg) {
       };
     }
     start();
+    if (lost) say(t('Your phone ran short of memory and closed the app while you were choosing. “Take photo” here uses less, or close a few other apps and try again.', '部電話記憶體唔夠，揀相嗰陣關咗個 app。用呢度嘅「影相」會慳啲，或者閂咗其他 app 再試。'));
   }
 
   // ---------- month calendar: what each day came to, tap one to open it ----------

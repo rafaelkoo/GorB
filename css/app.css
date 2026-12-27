@@ -1318,3 +1318,7 @@ canvas.dex-shadow { filter: brightness(0) opacity(.45); }
 .how-box { display: grid; gap: 10px; } .how-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); } .how-row small { display: block; font-size: .85rem; } .how-row b { white-space: nowrap; font-variant-numeric: tabular-nums; } .how-row.sum { font-weight: 700; } .how-row.sum b { font-size: 1.2rem; } .food-sum .how { justify-self: start; text-align: left; }
 
 #goalHint:empty { display: none; } #goalHint { display: grid; gap: 8px; justify-items: start; } #goalHint .advice { margin: 0; width: 100%; } #goalHint small { display: block; margin-top: 4px; } .next-stop { display: grid; gap: 8px; }
+
+/* food camera: shows the whole frame, so what you see is what gets estimated */
+.foodcam { z-index: 60; background: #000; } .foodcam .cam video { object-fit: contain; } .foodcam .cam-bottom { display: grid; justify-items: center; gap: 14px; color: #fff; text-align: center; } .foodcam .shutter:disabled { opacity: .4; }
+.photo-est { grid-template-columns: minmax(0, 1fr); } .shots img { width: 100%; }
